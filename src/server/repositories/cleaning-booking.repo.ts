@@ -65,6 +65,30 @@ export const cleaningBookingRepo = {
     return row;
   },
 
+  async findById(bookingId: string): Promise<CleaningBookingRow | undefined> {
+    const [row] = await db
+      .select()
+      .from(cleaningBooking)
+      .where(eq(cleaningBooking.bookingId, bookingId))
+      .limit(1);
+    return row;
+  },
+
+  /** Deletes one still-Confirmed booking of this student. Returns false when nothing was deleted. */
+  async deleteConfirmed(bookingId: string, studentId: string): Promise<boolean> {
+    const deleted = await db
+      .delete(cleaningBooking)
+      .where(
+        and(
+          eq(cleaningBooking.bookingId, bookingId),
+          eq(cleaningBooking.studentId, studentId),
+          eq(cleaningBooking.status, "Confirmed"),
+        ),
+      )
+      .returning({ id: cleaningBooking.bookingId });
+    return deleted.length > 0;
+  },
+
   async findByStudentAndDate(studentId: string, date: string): Promise<CleaningBookingRow | undefined> {
     const [row] = await db
       .select()

@@ -2,7 +2,7 @@ import { db } from "@/server/db/client";
 import { complaint, student } from "@/server/db/schema";
 import type { ComplaintRow } from "@/server/repositories/complaint.repo";
 import type { StudentRow } from "@/server/repositories/student.repo";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 
 // The complaint queries a caretaker needs, straight from the database
 // (complaints joined to the students who live in the caretaker's hostel).
@@ -24,7 +24,8 @@ export const caretakerComplaintRepo = {
     const [updated] = await db
       .update(complaint)
       .set({ status, resolvedAt })
-      .where(eq(complaint.complaintId, complaintId))
+      // a complaint the student cancelled a moment ago must not be revived by the caretaker
+      .where(and(eq(complaint.complaintId, complaintId), ne(complaint.status, "Cancelled")))
       .returning();
     return updated;
   },

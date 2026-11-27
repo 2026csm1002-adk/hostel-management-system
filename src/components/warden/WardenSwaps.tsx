@@ -16,6 +16,14 @@ function SwapTicket({ s, onDone }: { s: StaffSwapDTO; onDone: () => void }) {
     ...(s.status === "AwaitingRoom" ? ["Accepted. The caretaker is waiting for a free room."] : []),
     ...(s.status === "Waiting" ? ["Accepted. No room is free yet; the caretaker will assign one when it is."] : []),
     ...(s.assignedRoom ? [`New room assigned: ${s.assignedRoom}`] : []),
+    ...(s.status === "RoomAssigned" ? ["Waiting for the student to accept or reject the assigned room."] : []),
+    ...(s.status === "RoomAccepted" ? ["The student accepted the assigned room."] : []),
+    ...(s.status === "RoomDeclined"
+      ? [`The student rejected the assigned room. Reason: ${s.roomResponseReason ?? "not given"}`]
+      : []),
+    ...(s.status === "Cancelled"
+      ? ["The student cancelled this request." + (s.cancelReason ? ` Reason: ${s.cancelReason}` : "")]
+      : []),
   ];
   return (
     <Ticket

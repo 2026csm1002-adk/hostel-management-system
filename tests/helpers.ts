@@ -1,6 +1,7 @@
 // tests/helpers.ts: small helpers shared by the integration tests.
 import { randomUUID } from "node:crypto";
 import { HOSTELS } from "@/lib/constants";
+import { eq } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { attachment, cleaningBooking, complaint, hostel, staffUser, student, swapRequest } from "@/server/db/schema";
 
@@ -10,6 +11,22 @@ export type StaffSeed = {
   role: "Caretaker" | "Supervisor" | "Warden";
   hostel?: string; // hostel id such as "satluj"
 };
+
+/** Moves every swap request's dates back by `days`, as if that much time had passed (for the 60-day rules). */
+export async function ageSwaps(days: number) {
+  const back = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - days * 86_400_000).toISOString() : null);
+  for (const r of await db.select().from(swapRequest)) {
+    await db
+      .update(swapRequest)
+      .set({
+        createdAt: back(r.createdAt)!,
+        cancelledAt: back(r.cancelledAt),
+        closedAt: back(r.closedAt),
+        roomRespondedAt: back(r.roomRespondedAt),
+      })
+      .where(eq(swapRequest.swapId, r.swapId));
+  }
+}
 
 /**
  * Empties every table (children first), puts the seven hostels back and adds the given staff.

@@ -46,3 +46,11 @@ Where the database is described and connected.
 - Import constants with a relative path here (`../../lib/constants`): drizzle-kit does not understand the `@/` alias.
 - Property names are camelCase in code (`studentId`, `googleEmail`, `hostelId`, `staffId`, `roomNo`) and snake_case in the database. Emails are stored in lower case.
 - `drizzle.config.ts` (project root) tells drizzle-kit where `schema.ts` is and reads `DATABASE_URL` / `TURSO_AUTH_TOKEN` from `.env.local`.
+
+### `upgrade.ts`
+
+**What it does:** `upgradeDatabase(client)` brings an existing database up to date with `schema.ts` without losing data (adds `student.mobile_no`, rebuilds `complaint` and `swap_request` with the new columns and statuses). Run it with `npm run db:update`.
+
+**Called by:** `scripts/db-update.ts` and `tests/integration/db-upgrade.test.ts`.
+
+**Details:** Idempotent: it checks columns and CHECK constraints first, so a database that is already current is not touched. If you change `schema.ts` again, update the two table definitions in this file too (the test fails when they drift apart).

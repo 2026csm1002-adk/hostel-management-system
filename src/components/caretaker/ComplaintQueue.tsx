@@ -10,7 +10,7 @@ import { shortId } from "@/lib/ids";
 import type { ComplaintCategory, ComplaintStatus } from "@/types";
 import type { StaffComplaintDTO } from "@/types/caretaker";
 
-const RANK: Record<string, number> = { Open: 0, InProgress: 1, Resolved: 2 };
+const RANK: Record<string, number> = { Open: 0, InProgress: 1, Resolved: 2, Cancelled: 3 };
 const btn = "rounded-[3px] border border-line-strong bg-white px-3 py-1.5 text-xs font-semibold hover:border-ink disabled:opacity-50";
 const btnSm = "rounded-[3px] border border-line-strong bg-white px-2.5 py-1 text-xs font-semibold hover:border-ink disabled:opacity-50";
 const days = (n: number) => (n === 0 ? "today" : `${n} day${n === 1 ? "" : "s"} ago`);
@@ -19,12 +19,14 @@ const STATUS_TABS = [
   { key: "Open", label: "New" },
   { key: "InProgress", label: "In process" },
   { key: "Resolved", label: "Resolved" },
+  { key: "Cancelled", label: "Cancelled" },
 ] as const;
-const STATUS_LABEL: Record<string, string> = { Open: "New", InProgress: "In process", Resolved: "Resolved" };
+const STATUS_LABEL: Record<string, string> = { Open: "New", InProgress: "In process", Resolved: "Resolved", Cancelled: "Cancelled" };
 const STATUS_STYLE: Record<string, string> = {
   Open: "bg-[#F5EADA] text-[#B8791F]", // amber
   InProgress: "bg-[#E6E9F3] text-[#3B4C86]", // indigo
   Resolved: "bg-[#E2EFE5] text-[#3F7D52]", // green
+  Cancelled: "bg-[#EEF2F1] text-[#6B7770]", // grey: the student cancelled it
 };
 const pill = (on: boolean) =>
   "rounded-full border px-3.5 py-[7px] text-[13px] font-medium " +
@@ -63,7 +65,7 @@ export function ComplaintQueue({ category }: { category?: ComplaintCategory }) {
   const visible = all
     .filter((c) => statusFilter === "All" || c.status === statusFilter)
     .sort((a, b) => RANK[a.status] - RANK[b.status]);
-  const open = all.filter((c) => c.status !== "Resolved").length;
+  const open = all.filter((c) => c.status !== "Resolved" && c.status !== "Cancelled").length;
   const countOf = (key: string) => (key === "All" ? all.length : all.filter((c) => c.status === key).length);
   const exportQuery = category ? `&category=${encodeURIComponent(category)}` : "";
 
@@ -126,7 +128,6 @@ export function ComplaintQueue({ category }: { category?: ComplaintCategory }) {
           </button>
         ))}
       </div>
-      <p className="mb-3.5 text-xs text-ink-soft">Resolved complaints disappear from this list 2 days after they are resolved.</p>
 
       {error && <p className="mb-3 text-sm text-brick">{error}</p>}
       {actionError && <p className="mb-3 text-sm text-brick">{actionError}</p>}
@@ -185,7 +186,7 @@ export function ComplaintQueue({ category }: { category?: ComplaintCategory }) {
                   </p>
                 </div>
 
-                {c.status !== "Resolved" && (
+                {c.status !== "Resolved" && c.status !== "Cancelled" && (
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
                     {c.status === "Open" && (
                       <button type="button" disabled={busyId === c.id} onClick={() => setStatus(c.id, "InProgress")} className={btnSm}>

@@ -116,11 +116,13 @@ export const complaint = sqliteTable(
     createdAt: text("created_at").notNull(),
     resolvedAt: text("resolved_at"),
     reregisteredFrom: text("reregistered_from"),
+    // Set when the student cancels (only possible while status is Open). The row is deleted CANCELLED_COMPLAINT_KEEP_DAYS later.
+    cancelledAt: text("cancelled_at"),
   },
   (table) => [
     check(
       "complaint_status_check",
-      sql`${table.status} IN ('Open', 'InProgress', 'Resolved')`
+      sql`${table.status} IN ('Open', 'InProgress', 'Resolved', 'Cancelled')`
     ),
     foreignKey({
       columns: [table.reregisteredFrom],
@@ -157,11 +159,22 @@ export const swapRequest = sqliteTable(
     wardenComment: text("warden_comment"),
     caretakerComment: text("caretaker_comment"), // [NEW from ER Diagram]
     createdAt: text("created_at").notNull(),
+    // Set when the student cancels. cancelReason is the justification (required once the request was forwarded to the warden).
+    // The row is deleted CANCELLED_SWAP_KEEP_DAYS later.
+    cancelledAt: text("cancelled_at"),
+    cancelReason: text("cancel_reason"),
+    // Set when the student answers the room the caretaker assigned (status RoomAccepted / RoomDeclined).
+    // roomResponseReason is the reason for declining; the warden and the caretaker can read it.
+    // When the request was closed (Rejected by the warden, Cancelled, RoomAccepted or RoomDeclined). The student can apply
+    // for a new swap SWAP_REAPPLY_AFTER_DAYS days after this date.
+    closedAt: text("closed_at"),
+    roomRespondedAt: text("room_responded_at"),
+    roomResponseReason: text("room_response_reason"),
   },
   (table) => [
     check(
       "swap_status_check",
-      sql`${table.status} IN ('Pending', 'Forwarded', 'Accepted', 'AwaitingRoom', 'RoomAssigned', 'Rejected', 'Waiting')`
+      sql`${table.status} IN ('Pending', 'Forwarded', 'Accepted', 'AwaitingRoom', 'RoomAssigned', 'Rejected', 'Waiting', 'Cancelled', 'RoomAccepted', 'RoomDeclined')`
     ),
   ]
 );

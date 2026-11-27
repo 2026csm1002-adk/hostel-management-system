@@ -16,6 +16,7 @@ const NEXT_STATUS: Record<string, ComplaintStatus[]> = {
   Open: ["InProgress", "Resolved"],
   InProgress: ["Resolved"],
   Resolved: [],
+  Cancelled: [], // the student cancelled it
 };
 
 // A resolved complaint disappears from the caretaker's list 2 days after it was resolved.
@@ -47,6 +48,7 @@ export const caretakerComplaintService = {
   /** Complaints of students living in my hostel, newest first; optional category filter. */
   async list(user: SessionUser, category?: ComplaintCategory): Promise<StaffComplaintDTO[]> {
     requireRole(user, ["Caretaker"]);
+    await complaintRepo.purgeExpiredCancelled(); // cancelled complaints disappear 5 days after cancellation
     const rows = await caretakerComplaintRepo.listByHostel(requireHostel(user), category);
     return Promise.all(rows.filter(stillShown).map(toStaffDTO));
   },
@@ -60,6 +62,9 @@ export const caretakerComplaintService = {
     // A complaint from another hostel looks the same as one that does not exist.
     if (!complaint || !student || student.hostelId !== hostelId) throw new NotFoundError("Complaint not found.");
 
+    if (complaint.status === "Cancelled") {
+      throw new ConflictError("The student cancelled this complaint.");
+    }
     if (!NEXT_STATUS[complaint.status]?.includes(status)) {
       throw new ConflictError(
         complaint.status === status
@@ -72,12 +77,14 @@ export const caretakerComplaintService = {
       status,
       status === "Resolved" ? new Date().toISOString() : null,
     );
-    return toStaffDTO({ complaint: updated!, student });
+    // The student cancelled it between the check above and the update.
+    if (!updated) throw new ConflictError("The student cancelled this complaint.");
+    return toStaffDTO({ complaint: updated, student });
   },
 
   /**
    * Download for my hostel. scope "new" = only new (Open) complaints; "all" = new first, then in process
-   * (resolved ones are not included). The files are grouped by category.
+   * (resolved and cancelled ones are never included). The files are grouped by category.
    */
   async export(
     user: SessionUser,
@@ -87,9 +94,10 @@ export const caretakerComplaintService = {
   ): Promise<ExportFile> {
     requireRole(user, ["Caretaker"]);
     const hostelId = requireHostel(user);
+    await complaintRepo.purgeExpiredCancelled();
     const visible = (await caretakerComplaintRepo.listByHostel(hostelId, category)).filter(stillShown);
     const everyone = await Promise.all(visible.map(toStaffDTO));
-    const rows = everyone.filter((r) => (scope === "new" ? r.status === "Open" : r.status !== "Resolved"));
+    const rows = everyone.filter((r) => (scope === "new" ? r.status === "Open" : r.status !== "Resolved" && r.status !== "Cancelled"));
     const filename = `${scope}-complaints-${hostelId}${category ? `-${category.toLowerCase()}` : ""}-${todayISO()}.${format}`;
     const hostelName = HOSTELS.find((h) => h.id === hostelId)?.name ?? hostelId;
     const opts = { showStatus: scope === "all", categories: category ? [category] : undefined };

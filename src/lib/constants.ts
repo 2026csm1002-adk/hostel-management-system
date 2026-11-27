@@ -6,6 +6,16 @@ export const BOOKING_MIN_DAYS_AHEAD = 1; // tomorrow
 export const BOOKING_MAX_DAYS_AHEAD = 3; // the 3rd day from today
 export const REREGISTER_AFTER_DAYS = 7;
 
+// Cancellation rules
+export const CLEANING_CANCEL_MIN_DAYS_AHEAD = 1; // cancel until 11:59 PM of the day before the booking date
+export const CANCELLED_COMPLAINT_KEEP_DAYS = 5; // a cancelled complaint stays visible (as "Cancelled") this long, then it is deleted
+export const CANCELLED_SWAP_KEEP_DAYS = 60; // a cancelled swap request (and its message) is deleted from the database after 60 days
+export const SWAP_REAPPLY_AFTER_DAYS = 60; // after a rejection, a cancellation or an answered room the student can apply again only after this many days
+export const SWAP_CANCEL_REASON_MIN_CHARS = 10; // justification needed once the request was forwarded to the warden
+export const SWAP_CANCEL_REASON_MAX_CHARS = 500;
+export const ROOM_DECLINE_REASON_MIN_CHARS = 10; // the student must say why the assigned room is not acceptable
+export const ROOM_DECLINE_REASON_MAX_CHARS = 500;
+
 // Calendar-day maths (bookings, "7 days old") is done in this time zone.
 export const DEFAULT_TIMEZONE = "Asia/Kolkata";
 
@@ -34,7 +44,7 @@ export const COMPLAINT_CATEGORIES = [
   "Others",
 ] as const;
 export const CLEANING_STATUSES = ["Confirmed", "Done"] as const;
-export const COMPLAINT_STATUSES = ["Open", "InProgress", "Resolved"] as const;
+export const COMPLAINT_STATUSES = ["Open", "InProgress", "Resolved", "Cancelled"] as const;
 export const SWAP_STATUSES = [
   "Pending",
   "Forwarded",
@@ -43,6 +53,9 @@ export const SWAP_STATUSES = [
   "RoomAssigned",
   "Rejected",
   "Waiting",
+  "Cancelled",
+  "RoomAccepted", // the student accepted the room the caretaker assigned
+  "RoomDeclined", // the student rejected the assigned room (with a reason the warden and caretaker can read)
 ] as const;
 
 // Every hostel with its wings and how its rooms are numbered.

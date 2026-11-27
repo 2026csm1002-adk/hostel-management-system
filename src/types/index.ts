@@ -62,6 +62,7 @@ export type CleaningBookingDTO = {
   roomNo: string;
   seat: number;
   status: CleaningStatus;
+  canCancel: boolean; // true until 11:59 PM of the day before the booking date
 };
 
 export type ComplaintDTO = {
@@ -74,6 +75,8 @@ export type ComplaintDTO = {
   canReregister: boolean;
   reregisteredFrom: string | null;
   reregistered: boolean; // a newer complaint already replaced this one
+  canCancel: boolean; // only while the complaint is still Open (not yet marked in progress)
+  cancelledAt: string | null; // ISO timestamp, set when status is Cancelled
 };
 
 export type SwapDTO = {
@@ -85,6 +88,15 @@ export type SwapDTO = {
   attachmentUrl: string | null;
   assignedRoom: string | null;
   wardenComment: string | null;
+  canCancel: boolean; // true until the request is Rejected, the room is accepted / declined, or it is already Cancelled
+  cancelNeedsReason: boolean; // true once the request has been forwarded to the warden
+  cancelledAt: string | null; // ISO timestamp, set when status is Cancelled
+  cancelReason: string | null; // the justification the student gave
+  canRespondToRoom: boolean; // true while the status is RoomAssigned: the student can accept or reject the new room
+  closedAt: string | null; // when the request was rejected / cancelled / its room accepted or rejected
+  reapplyOn: string | null; // ISO date: a closed request blocks a new one until then (null: nothing blocks)
+  roomRespondedAt: string | null; // ISO timestamp of the accept / reject
+  roomResponseReason: string | null; // why the student rejected the assigned room (staff can read it)
 };
 
 // ---- Supervisor board -------------------------------------------------------
@@ -114,7 +126,7 @@ export type BoardDTO = {
 
 // ---- Staff views of swap requests (caretaker and warden) --------------------
 
-export type StaffSwapDTO = SwapDTO & {
+export type StaffSwapDTO = Omit<SwapDTO, "canCancel" | "cancelNeedsReason" | "canRespondToRoom" | "closedAt" | "reapplyOn"> & {
   studentName: string;
   wing: string;
   roomNo: string;

@@ -8,12 +8,13 @@ import {
   SWAP_REASON_MIN_CHARS,
 } from "@/lib/constants";
 import { apiFetch, errorMessage } from "@/lib/api-client";
-import { swapStatusLabel } from "@/lib/swap-labels";
+import { reapplyMessage, swapStatusLabel } from "@/lib/swap-labels";
 import type { SwapDTO } from "@/types";
 
-const FINISHED = ["Rejected", "RoomAssigned"];
+// RoomAssigned is still open: the student has to accept or reject the new room first.
+const FINISHED = ["Rejected", "RoomAccepted", "RoomDeclined", "Cancelled"];
 
-export function SwapForm({ onCreated }: { onCreated: () => void }) {
+export function SwapForm({ onCreated, refreshKey = 0 }: { onCreated: () => void; refreshKey?: number }) {
   const [reason, setReason] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -21,16 +22,27 @@ export function SwapForm({ onCreated }: { onCreated: () => void }) {
   const fileInput = useRef<HTMLInputElement>(null);
   // undefined = still checking, null = nothing open (the form is shown), otherwise the open request
   const [open, setOpen] = useState<SwapDTO | null | undefined>(undefined);
+  // the latest finished request that still blocks a new one (rejected / cancelled / room answered less than 60 days ago)
+  const [blocking, setBlocking] = useState<SwapDTO | null>(null);
+
+  function remember(swaps: SwapDTO[]) {
+    setOpen(swaps.find((s) => !FINISHED.includes(s.status)) ?? null);
+    setBlocking(
+      swaps
+        .filter((s) => s.reapplyOn && s.closedAt)
+        .sort((a, b) => b.reapplyOn!.localeCompare(a.reapplyOn!))[0] ?? null,
+    );
+  }
 
   useEffect(() => {
     let cancelled = false;
     apiFetch<{ swaps: SwapDTO[] }>("/api/swaps")
-      .then((r) => !cancelled && setOpen(r.swaps.find((s) => !FINISHED.includes(s.status)) ?? null))
+      .then((r) => !cancelled && remember(r.swaps))
       .catch(() => !cancelled && setOpen(null)); // the server still refuses a second request
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshKey]); // reloaded whenever the student cancels / answers a request or the page refreshes itself
 
   function pickFile(f: File | null) {
     setMessage(null);
@@ -48,6 +60,11 @@ export function SwapForm({ onCreated }: { onCreated: () => void }) {
   }
 
   async function submit() {
+    // Too soon after a rejected / cancelled / answered request: a pop-up tells the student why and when to come back.
+    if (blocking?.closedAt) {
+      window.alert(reapplyMessage(blocking.status, blocking.closedAt));
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
@@ -61,9 +78,10 @@ export function SwapForm({ onCreated }: { onCreated: () => void }) {
       setMessage({ ok: true, text: "Request submitted. Track it under My requests." });
       onCreated();
       const r = await apiFetch<{ swaps: SwapDTO[] }>("/api/swaps");
-      setOpen(r.swaps.find((s) => !FINISHED.includes(s.status)) ?? null);
+      remember(r.swaps);
     } catch (e) {
       setMessage({ ok: false, text: errorMessage(e) });
+      if (errorMessage(e).startsWith("Your last room swap request")) window.alert(errorMessage(e)); // the server's waiting-period rule
     } finally {
       setBusy(false);
     }
@@ -77,7 +95,7 @@ export function SwapForm({ onCreated }: { onCreated: () => void }) {
         <p className="mb-1 font-semibold">You already have a room swap request in progress.</p>
         <p className="text-ink-soft">
           Current status: <span className="font-semibold text-ink">{swapStatusLabel(open.status)}</span>. You can send a new
-          request after it is rejected or a room is assigned. Track it under My requests.
+          request after it is rejected, or after you accept or reject the room you were given. Track it under My requests.
         </p>
         {message?.ok && <p role="status" className="mt-2 text-green">{message.text}</p>}
       </div>
@@ -131,7 +149,7 @@ export function SwapForm({ onCreated }: { onCreated: () => void }) {
         )}
       </div>
       <p className="mt-3 text-xs text-ink-soft">
-        Attach a document (PDF, JPG or PNG, up to 5 MB) only if your reason needs proof, for example a medical
+        After a rejection, a cancellation or an accepted / rejected room, a new request can be sent only after 60 days. Attach a document (PDF, JPG or PNG, up to 5 MB) only if your reason needs proof, for example a medical
         certificate. Your caretaker reviews it first, then forwards it to the warden. If the warden accepts, it goes
         back to your caretaker to assign a room.
       </p>

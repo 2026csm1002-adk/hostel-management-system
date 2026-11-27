@@ -1,6 +1,7 @@
+import { CANCELLED_SWAP_KEEP_DAYS } from "@/lib/constants";
 import { db } from "@/server/db/client";
-import { student, swapRequest } from "@/server/db/schema";
-import { and, desc, eq, isNotNull, or } from "drizzle-orm";
+import { attachment, student, swapRequest } from "@/server/db/schema";
+import { and, desc, eq, inArray, isNotNull, lt, ne, or } from "drizzle-orm";
 
 export type SwapRequestRow = typeof swapRequest.$inferSelect;
 export type StudentRow = typeof student.$inferSelect;
@@ -36,9 +37,70 @@ export const swapRequestRepo = {
     const [updated] = await db
       .update(swapRequest)
       .set(patch)
-      .where(eq(swapRequest.swapId, swapId))
+      // a request the student cancelled a moment ago must not be revived by a caretaker or warden action
+      .where(and(eq(swapRequest.swapId, swapId), ne(swapRequest.status, "Cancelled")))
       .returning();
     return updated;
+  },
+
+  /**
+   * Student cancels: Cancelled is written only if the request is still in `fromStatus` (the status the service
+   * just read), so a caretaker / warden action in between cannot slip past the "justification needed" rule.
+   */
+  async cancel(
+    swapId: string,
+    studentId: string,
+    fromStatus: string,
+    patch: { cancelledAt: string; closedAt: string; cancelReason: string | null },
+  ): Promise<SwapRequestRow | undefined> {
+    const [updated] = await db
+      .update(swapRequest)
+      .set({ status: "Cancelled", ...patch })
+      .where(
+        and(
+          eq(swapRequest.swapId, swapId),
+          eq(swapRequest.studentId, studentId),
+          eq(swapRequest.status, fromStatus),
+        ),
+      )
+      .returning();
+    return updated;
+  },
+
+  /**
+   * Student answers the assigned room. Written only while the request is still RoomAssigned, so an answer can
+   * never overwrite a cancel (or the other way round) that happened a moment earlier.
+   */
+  async respondToRoom(
+    swapId: string,
+    studentId: string,
+    patch: { status: "RoomAccepted" | "RoomDeclined"; roomRespondedAt: string; closedAt: string; roomResponseReason: string | null },
+  ): Promise<SwapRequestRow | undefined> {
+    const [updated] = await db
+      .update(swapRequest)
+      .set(patch)
+      .where(
+        and(
+          eq(swapRequest.swapId, swapId),
+          eq(swapRequest.studentId, studentId),
+          eq(swapRequest.status, "RoomAssigned"),
+        ),
+      )
+      .returning();
+    return updated;
+  },
+
+  /** Deletes swap requests cancelled more than CANCELLED_SWAP_KEEP_DAYS days ago, together with their attachment rows. */
+  async purgeExpiredCancelled(now: Date = new Date()): Promise<void> {
+    const cutoff = new Date(now.getTime() - CANCELLED_SWAP_KEEP_DAYS * 86_400_000).toISOString();
+    const expired = await db
+      .delete(swapRequest)
+      .where(and(eq(swapRequest.status, "Cancelled"), lt(swapRequest.cancelledAt, cutoff)))
+      .returning({ attachmentId: swapRequest.attachmentId });
+    const attachmentIds = expired.map((r) => r.attachmentId).filter((id): id is string => !!id);
+    if (attachmentIds.length > 0) {
+      await db.delete(attachment).where(inArray(attachment.attachmentId, attachmentIds));
+    }
   },
 
   async clearMessagesOfClosed(): Promise<void> {
@@ -47,7 +109,7 @@ export const swapRequestRepo = {
       .set({ wardenComment: null, caretakerComment: null })
       .where(
         and(
-          eq(swapRequest.status, "RoomAssigned"),
+          inArray(swapRequest.status, ["RoomAssigned", "RoomAccepted", "RoomDeclined"]),
           or(isNotNull(swapRequest.wardenComment), isNotNull(swapRequest.caretakerComment)),
         ),
       );
@@ -85,7 +147,8 @@ export const swapRequestRepo = {
       })
       .from(swapRequest)
       .innerJoin(student, eq(swapRequest.studentId, student.studentId))
-      .where(eq(student.hostelId, hostelId));
+      // cancelled requests are not counted
+      .where(and(eq(student.hostelId, hostelId), ne(swapRequest.status, "Cancelled")));
 
     const byBatch = new Map<string, number>();
     const byCourse = new Map<string, number>();

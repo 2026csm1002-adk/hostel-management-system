@@ -8,7 +8,7 @@ import { cleaningService } from "@/server/services/cleaning.service";
 import { complaintService } from "@/server/services/complaint.service";
 import { profileService } from "@/server/services/profile.service";
 import { swapService } from "@/server/services/swap.service";
-import { resetDb } from "../helpers";
+import { ageSwaps, resetDb } from "../helpers";
 
 const profile = (n: number, room = "207") => ({
   fullName: `Student ${n}`, hostelId: "satluj", wing: "se", roomNo: room, course: "MTech" as const,
@@ -250,12 +250,15 @@ describe("Integration: student services (test database)", () => {
     const plain = await swapService.submit(email(1), { reason: "Need a quieter room" });
     expect(plain).toMatchObject({ status: "Pending", attachmentName: null, attachmentUrl: null });
     await setSwapStatus(plain.id, "Rejected"); // one request at a time: the next one needs the first to be finished
+    await expect(swapService.submit(email(1), { reason: "Too early again" })).rejects.toThrow(/was rejected on .* You can apply again on/); // 60-day wait
+    await ageSwaps(61);
 
     const pdf = new File(["x"], "certificate.pdf", { type: "application/pdf" });
     const withFile = await swapService.submit(email(1), { reason: "Medical reason" }, pdf);
     expect(withFile.attachmentName).toBe("certificate.pdf");
     expect(withFile.attachmentUrl).toBeNull(); // no Drive in tests: the file gets a fake dev id, so there is no link
-    await setSwapStatus(withFile.id, "RoomAssigned");
+    await setSwapStatus(withFile.id, "RoomAccepted"); // finished: the student accepted the assigned room
+    await ageSwaps(61);
 
     await expect(
       swapService.submit(email(1), { reason: "Medical reason" }, new File(["x"], "a.exe", { type: "application/x-msdownload" })),
@@ -263,13 +266,14 @@ describe("Integration: student services (test database)", () => {
     expect(await swapService.listMine(email(1))).toHaveLength(2);
   });
 
-  it("swap: only one open request at a time, until it is rejected or a room is assigned", async () => {
+  it("swap: only one open request at a time, until it is rejected or the assigned room is accepted / rejected", async () => {
     await profileService.upsertProfile(email(1), profile(1));
     await profileService.upsertProfile(email(2), profile(2));
     const first = await swapService.submit(email(1), { reason: "Need a quieter room" });
 
-    // every status except Rejected / RoomAssigned blocks a new request
-    for (const status of ["Pending", "Forwarded", "Accepted", "Waiting", "AwaitingRoom"]) {
+    // every status except Rejected / RoomAccepted / RoomDeclined / Cancelled blocks a new request
+    // (RoomAssigned blocks too: the student still has to accept or reject the new room)
+    for (const status of ["Pending", "Forwarded", "Accepted", "Waiting", "AwaitingRoom", "RoomAssigned"]) {
       await setSwapStatus(first.id, status);
       await expect(swapService.submit(email(1), { reason: "Another reason" })).rejects.toThrow(/already have a room swap request/);
     }
@@ -278,12 +282,14 @@ describe("Integration: student services (test database)", () => {
     // another student is not affected
     await expect(swapService.submit(email(2), { reason: "My own reason" })).resolves.toMatchObject({ status: "Pending" });
 
-    // a rejected request, or one that got its room, lets the student ask again
-    for (const status of ["Rejected", "RoomAssigned"]) {
+    // a rejected request, or one whose room was accepted / rejected, lets the student ask again
+    for (const status of ["Rejected", "RoomAccepted", "RoomDeclined"]) {
       await setSwapStatus(first.id, status);
+      await ageSwaps(61); // the 60-day wait after a closed request
       const next = await swapService.submit(email(1), { reason: `Asking again after ${status}` });
       expect(next.status).toBe("Pending");
       await setSwapStatus(next.id, "Rejected"); // finish it for the next round
+      await ageSwaps(61);
     }
 
     // a refused request leaves nothing behind (no file uploaded, no row)

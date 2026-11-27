@@ -10,6 +10,7 @@ import { SwapForm } from "./SwapForm";
 type Props = {
   profile: StudentProfile | null; // null = profile not saved yet
   onCreated: () => void;          // called after any booking / complaint / swap, to refresh the list
+  refreshKey?: number;            // changes whenever the page data should be reloaded
 };
 
 const ACTIONS = [
@@ -18,7 +19,7 @@ const ACTIONS = [
   { key: "swap", number: "03", title: "Request room swap" },
 ] as const;
 
-export function StudentActions({ profile, onCreated }: Props) {
+export function StudentActions({ profile, onCreated, refreshKey = 0 }: Props) {
   const [open, setOpen] = useState<string | null>(null);
 
   return (
@@ -60,7 +61,7 @@ export function StudentActions({ profile, onCreated }: Props) {
           ) : open === "complaint" ? (
             <ComplaintForm onCreated={onCreated} />
           ) : (
-            <SwapForm onCreated={onCreated} />
+            <SwapForm onCreated={onCreated} refreshKey={refreshKey} />
           )}
         </div>
       )}

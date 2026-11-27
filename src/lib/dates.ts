@@ -3,6 +3,7 @@
 
 import {
   BOOKING_MAX_DAYS_AHEAD,
+  CLEANING_CANCEL_MIN_DAYS_AHEAD,
   BOOKING_MIN_DAYS_AHEAD,
   DEFAULT_TIMEZONE,
 } from "@/lib/constants";
@@ -51,6 +52,15 @@ export function daysBetween(from: string, to: string): number {
 export function isWithinBookingWindow(date: string, today: string = todayISO()): boolean {
   const diff = daysBetween(today, date);
   return diff >= BOOKING_MIN_DAYS_AHEAD && diff <= BOOKING_MAX_DAYS_AHEAD;
+}
+
+/**
+ * A cleaning booking can be cancelled until the end (11:59 PM) of the day before its date.
+ * Booked for 30 Nov -> cancellable while today is 29 Nov or earlier. Whole calendar days in the hostel's
+ * time zone, so the cut-off is 11:59 PM IST regardless of where the server runs.
+ */
+export function canCancelCleaning(bookingDate: string, today: string = todayISO()): boolean {
+  return daysBetween(today, bookingDate) >= CLEANING_CANCEL_MIN_DAYS_AHEAD;
 }
 
 /** The dates a student may book right now (today + 1, +2, +3). */

@@ -31,6 +31,8 @@ import type { CaretakerSwapDTO } from "@/types/caretaker";
 
 // Status flow: Pending -> Forwarded -> Accepted / Rejected / Waiting (warden, in swap.service.ts)
 //              Accepted -> RoomAssigned, or Accepted -> AwaitingRoom -> RoomAssigned (caretaker, here)
+//              RoomAssigned -> RoomAccepted / RoomDeclined (the student, in swap.service.ts)
+//              Any open status -> Cancelled (the student, until the request is rejected or the room is accepted)
 // A caretaker only ever works on the requests of their own hostel, every wing of it.
 
 async function toDTO({
@@ -52,6 +54,10 @@ async function toDTO({
       : null,
     caretakerComment: swap.caretakerComment,
     assignedRoom: swap.assignedRoom,
+    cancelledAt: swap.cancelledAt,
+    cancelReason: swap.cancelReason,
+    roomRespondedAt: swap.roomRespondedAt,
+    roomResponseReason: swap.roomResponseReason,
     wardenComment: notesFor(swap.wardenComment, "Caretaker"),
     studentName: student.fullName,
     email: student.googleEmail,
@@ -93,6 +99,7 @@ export const caretakerSwapService = {
     requireRole(user, ["Caretaker"]);
 
     await swapRequestRepo.clearMessagesOfClosed();
+    await swapRequestRepo.purgeExpiredCancelled(); // cancelled requests are deleted after 60 days
 
     const rows = await caretakerSwapRepo.listByHostel(
       requireHostel(user),

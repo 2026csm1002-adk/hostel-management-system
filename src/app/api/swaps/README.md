@@ -33,3 +33,8 @@ Submit and list swap requests.
 
 - `stats/` : Anonymous counts.
 - `[id]/` : Actions on one swap request.
+
+### `[id]/cancel` and `[id]/room-response`
+
+- `POST /api/swaps/:id/cancel { reason? }`: the student cancels. Allowed until the request is rejected or the student answers the assigned room. A reason is needed once the request was forwarded to the warden. Cancelled requests are deleted after 14 days.
+- `POST /api/swaps/:id/room-response { decision: "Accept" | "Reject", reason? }`: the student answers the room the caretaker assigned (`RoomAssigned` -> `RoomAccepted` / `RoomDeclined`). A reason is required to reject; the warden and the caretaker can read it.

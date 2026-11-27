@@ -13,6 +13,9 @@ const STYLES: Record<string, { label: string; className: string }> = {
   RoomAssigned: { label: "Room assigned", className: "bg-green-soft text-green" },
   Rejected: { label: "Rejected", className: "bg-brick-soft text-brick" },
   Waiting: { label: "Waiting", className: "bg-amber-soft text-amber" },
+  Cancelled: { label: "Cancelled", className: "bg-paper text-ink-soft" },
+  RoomAccepted: { label: "Room accepted", className: "bg-green-soft text-green" },
+  RoomDeclined: { label: "Room rejected", className: "bg-brick-soft text-brick" },
 };
 
 /** `square` = the small square badge used on the ticket cards (same as the caretaker complaint cards). */

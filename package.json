@@ -16,6 +16,7 @@
     "test:e2e": "vitest run tests/e2e",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
+    "db:update": "tsx --env-file=.env.local scripts/db-update.ts",
     "db:seed": "tsx --env-file=.env.local scripts/seed.ts"
   },
   "dependencies": {

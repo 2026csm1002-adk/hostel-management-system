@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { IdStrip } from "./IdStrip";
 import { RequestList } from "./RequestList";
 import { StudentActions } from "./StudentActions";
@@ -10,6 +10,20 @@ import { useProfile } from "./useProfile";
 export function StudentDashboard({ fallback }: { fallback: { rollNo: string | null; batch: string | null } }) {
   const { profile, loading, error } = useProfile();
   const [refreshKey, setRefreshKey] = useState(0);
+  const refresh = useCallback(() => setRefreshKey((n) => n + 1), []);
+
+  // Keep the page current: a request the warden rejects, or a room the caretaker assigns, shows up without a manual reload.
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === "visible" && refresh();
+    const timer = window.setInterval(onVisible, 30_000);
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refresh]);
 
   return (
     <>
@@ -26,8 +40,8 @@ export function StudentDashboard({ fallback }: { fallback: { rollNo: string | nu
         </p>
       )}
 
-      <StudentActions profile={profile} onCreated={() => setRefreshKey((n) => n + 1)} />
-      <RequestList refreshKey={refreshKey} />
+      <StudentActions profile={profile} onCreated={refresh} refreshKey={refreshKey} />
+      <RequestList refreshKey={refreshKey} onChanged={refresh} />
     </>
   );
 }

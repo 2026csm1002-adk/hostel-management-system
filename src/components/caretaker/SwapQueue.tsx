@@ -18,9 +18,11 @@ const GROUPS: Record<string, string[] | null> = {
   "To forward": ["Pending"],
   "With warden": ["Forwarded"],
   "Room to assign": ["Accepted", "AwaitingRoom", "Waiting"],
-  Closed: ["Rejected", "RoomAssigned"],
+  "Student to answer": ["RoomAssigned"],
+  Closed: ["Rejected", "RoomAccepted", "RoomDeclined"],
+  Cancelled: ["Cancelled"],
 };
-const ORDER = ["Pending", "Accepted", "AwaitingRoom", "Forwarded", "Waiting", "Rejected", "RoomAssigned"];
+const ORDER = ["Pending", "Accepted", "AwaitingRoom", "Forwarded", "Waiting", "RoomDeclined", "RoomAssigned", "RoomAccepted", "Rejected", "Cancelled"];
 const NEEDS_ME = ["Pending", "Accepted", "AwaitingRoom", "Waiting"];
 
 export function SwapQueue() {
@@ -118,6 +120,16 @@ export function SwapQueue() {
               ...(s.status === "Waiting" ? ["Accepted, but no room was free. Assign one as soon as it is."] : []),
               ...(s.status === "Accepted" ? ["The warden accepted this request. Please assign a room."] : []),
               ...(s.status === "AwaitingRoom" ? ["Accepted, but no room was free. Assign one when it is."] : []),
+              ...(s.status === "RoomAssigned" ? ["Waiting for the student to accept or reject the assigned room."] : []),
+              ...(s.status === "RoomAccepted" ? ["The student accepted the assigned room."] : []),
+              ...(s.status === "RoomDeclined"
+                ? [`The student rejected the assigned room. Reason: ${s.roomResponseReason ?? "not given"}`]
+                : []),
+              ...(s.status === "Cancelled"
+                ? [
+                    "The student cancelled this request." + (s.cancelReason ? ` Reason: ${s.cancelReason}` : ""),
+                  ]
+                : []),
             ];
             return (
               <Ticket

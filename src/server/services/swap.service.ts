@@ -1,8 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { ALLOWED_ATTACHMENT_TYPES, MAX_ATTACHMENT_BYTES } from "@/lib/constants";
+import { reapplyDate, reapplyMessage } from "@/lib/swap-labels";
+import {
+  ALLOWED_ATTACHMENT_TYPES,
+  MAX_ATTACHMENT_BYTES,
+  ROOM_DECLINE_REASON_MIN_CHARS,
+  SWAP_CANCEL_REASON_MIN_CHARS,
+} from "@/lib/constants";
 import type {
+  CancelSwapInput,
   DecisionInput,
   MessageInput,
+  RoomResponseInput,
   SubmitSwapInput,
 } from "@/lib/validators/swap.schema";
 import type { SwapRequestRow } from "@/server/db/memory-store";
@@ -26,8 +34,26 @@ import type {
   SwapStatus,
 } from "@/types";
 
-/** A request is finished once it is rejected or a room is assigned; every other status is still open. */
-const FINISHED: SwapStatus[] = ["Rejected", "RoomAssigned"];
+/**
+ * A request is finished once it is rejected, the student accepted or rejected the assigned room, or the student
+ * cancelled it. RoomAssigned is NOT finished: the student still has to accept or reject the new room.
+ */
+const FINISHED: SwapStatus[] = ["Rejected", "RoomAccepted", "RoomDeclined", "Cancelled"];
+
+/** The student can cancel until the request is rejected or they accept (or reject) the assigned room. */
+const CANCELLABLE: SwapStatus[] = ["Pending", "Forwarded", "Accepted", "AwaitingRoom", "Waiting", "RoomAssigned"];
+
+/** When a finished request was closed. Older rows have no closed_at: fall back to the date they were answered or created. */
+function closedAtOf(row: SwapRequestRow): string | null {
+  if (!FINISHED.includes(row.status as SwapStatus)) return null;
+  return row.closedAt ?? row.cancelledAt ?? row.roomRespondedAt ?? row.createdAt;
+}
+
+/** True while a finished request still blocks a new one (SWAP_REAPPLY_AFTER_DAYS days after it was closed). */
+function stillBlocked(row: SwapRequestRow, now: Date = new Date()): boolean {
+  const closed = closedAtOf(row);
+  return closed !== null && reapplyDate(closed).getTime() > now.getTime();
+}
 
 function checkFile(file: File) {
   if (file.size > MAX_ATTACHMENT_BYTES) {
@@ -57,6 +83,17 @@ async function toDTO(row: SwapRequestRow): Promise<SwapDTO> {
       : null,
     assignedRoom: row.assignedRoom,
     wardenComment: row.wardenComment,
+    canCancel: CANCELLABLE.includes(row.status as SwapStatus),
+    // Pending = still with the caretaker, so it can be cancelled with one click. Every later status means the
+    // request was already forwarded to the warden, so a justification is needed.
+    cancelNeedsReason: row.status !== "Pending",
+    cancelledAt: row.cancelledAt,
+    cancelReason: row.cancelReason,
+    closedAt: closedAtOf(row),
+    reapplyOn: stillBlocked(row) ? reapplyDate(closedAtOf(row)!).toISOString() : null,
+    canRespondToRoom: row.status === "RoomAssigned",
+    roomRespondedAt: row.roomRespondedAt,
+    roomResponseReason: row.roomResponseReason,
   };
 }
 
@@ -121,6 +158,15 @@ export const swapService = {
       );
     }
 
+    // After a rejection, a cancellation or an answered room the student must wait before applying again.
+    const blocking = mine
+      .filter((s) => stillBlocked(s))
+      .sort((a, b) => reapplyDate(closedAtOf(b)!).getTime() - reapplyDate(closedAtOf(a)!).getTime())[0];
+
+    if (blocking) {
+      throw new ConflictError(reapplyMessage(blocking.status, closedAtOf(blocking)!));
+    }
+
     let attachmentId: string | null = null;
 
     if (file && file.size > 0) {
@@ -152,14 +198,120 @@ export const swapService = {
       wardenId: null,
       wardenComment: null,
       createdAt: new Date().toISOString(),
+      cancelledAt: null,
+      cancelReason: null,
+      closedAt: null,
+      roomRespondedAt: null,
+      roomResponseReason: null,
     });
 
     return toDTO(row);
   },
 
+  /**
+   * The student cancels their own request, any time until it is rejected or a room is assigned.
+   *  - Still Pending (the caretaker has not forwarded it to the warden): cancelled straight away.
+   *  - Already forwarded (Forwarded, Accepted, Waiting, ...): a justification is required.
+   * The request is kept as "Cancelled" and deleted from the database CANCELLED_SWAP_KEEP_DAYS (60) days later.
+   * The caretaker (and the warden, if it had been forwarded) see it as Cancelled with the reason.
+   */
+  async cancel(email: string, swapId: string, input: CancelSwapInput = {}): Promise<SwapDTO> {
+    const student = await profileService.requireProfile(email);
+    const swap = await swapRequestRepo.findById(swapId);
+
+    // Someone else's request looks the same as one that does not exist.
+    if (!swap || swap.studentId !== student.studentId) {
+      throw new NotFoundError("Swap request not found.");
+    }
+
+    if (swap.status === "Cancelled") {
+      throw new ConflictError("This request is already cancelled.");
+    }
+
+    if (!CANCELLABLE.includes(swap.status as SwapStatus)) {
+      throw new ConflictError(
+        swap.status === "Rejected"
+          ? "This request was rejected, so there is nothing to cancel."
+          : "You already answered the assigned room, so this request can no longer be cancelled.",
+      );
+    }
+
+    const forwarded = swap.status !== "Pending";
+    const reason = input.reason?.trim() ?? "";
+
+    if (forwarded && reason.length < SWAP_CANCEL_REASON_MIN_CHARS) {
+      throw new ValidationError(
+        `This request was already sent to the warden. Please tell us why you want to cancel it (at least ${SWAP_CANCEL_REASON_MIN_CHARS} characters).`,
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated = await swapRequestRepo.cancel(swap.swapId, student.studentId, swap.status, {
+      cancelledAt: nowIso,
+      closedAt: nowIso,
+      cancelReason: forwarded ? reason : null,
+    });
+
+    // Its status changed a moment ago (for example the caretaker forwarded it), so the rules above may differ now.
+    if (!updated) {
+      throw new ConflictError("This request was just updated. Please refresh and try again.");
+    }
+
+    return toDTO(updated);
+  },
+
+  /**
+   * The student answers the room the caretaker assigned (status RoomAssigned):
+   *  - Accept -> RoomAccepted. The request is finished.
+   *  - Reject -> RoomDeclined. A reason is required; the warden and the caretaker can read it. The request is finished
+   *    and the student may send a new one.
+   */
+  async respondToRoom(email: string, swapId: string, input: RoomResponseInput): Promise<SwapDTO> {
+    const student = await profileService.requireProfile(email);
+    const swap = await swapRequestRepo.findById(swapId);
+
+    if (!swap || swap.studentId !== student.studentId) {
+      throw new NotFoundError("Swap request not found.");
+    }
+
+    if (swap.status !== "RoomAssigned") {
+      throw new ConflictError(
+        swap.status === "RoomAccepted" || swap.status === "RoomDeclined"
+          ? "You already answered this room."
+          : swap.status === "Cancelled"
+            ? "This request was cancelled."
+            : "No room has been assigned to this request yet.",
+      );
+    }
+
+    const reason = input.reason?.trim() ?? "";
+
+    if (input.decision === "Reject" && reason.length < ROOM_DECLINE_REASON_MIN_CHARS) {
+      throw new ValidationError(
+        `Please tell us why you are rejecting this room (at least ${ROOM_DECLINE_REASON_MIN_CHARS} characters). Your warden and caretaker will read it.`,
+      );
+    }
+
+    const answeredAt = new Date().toISOString();
+    const updated = await swapRequestRepo.respondToRoom(swap.swapId, student.studentId, {
+      status: input.decision === "Accept" ? "RoomAccepted" : "RoomDeclined",
+      roomRespondedAt: answeredAt,
+      closedAt: answeredAt,
+      roomResponseReason: input.decision === "Reject" ? reason : null,
+    });
+
+    // The student cancelled in another tab a moment ago.
+    if (!updated) {
+      throw new ConflictError("This request was just updated. Please refresh and try again.");
+    }
+
+    return toDTO(updated);
+  },
+
   /** My swap requests, newest first. Empty (not an error) while there is no profile. */
   async listMine(email: string): Promise<SwapDTO[]> {
     await swapRequestRepo.clearMessagesOfClosed();
+    await swapRequestRepo.purgeExpiredCancelled(); // cancelled requests are deleted after 60 days
 
     const profile = await profileService.getProfile(email);
     if (!profile) return [];
@@ -175,6 +327,7 @@ export const swapService = {
     if (!user.userId) return [];
 
     await swapRequestRepo.clearMessagesOfClosed();
+    await swapRequestRepo.purgeExpiredCancelled();
 
     const rows = await swapRequestRepo.listByWarden(user.userId);
     return Promise.all(rows.map(toStaffDTO));
@@ -231,6 +384,7 @@ export const swapService = {
       input.decision === "Reject"
         ? {
             status: "Rejected",
+            closedAt: new Date().toISOString(),
             wardenComment,
             caretakerComment: null,
           }

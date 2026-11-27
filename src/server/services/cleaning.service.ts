@@ -5,6 +5,7 @@ import {
   SLOT_STARTS,
 } from "@/lib/constants";
 import {
+  canCancelCleaning,
   formatDateLabel,
   isValidISODate,
   isWithinBookingWindow,
@@ -14,7 +15,7 @@ import { slotGroupOf } from "@/lib/hostels";
 import { floorFromRoom, floorLabel } from "@/lib/room";
 import type { BookingInput } from "@/lib/validators/cleaning.schema";
 import type { CleaningBookingRow } from "@/server/db/memory-store";
-import { ConflictError, ValidationError } from "@/server/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/server/errors";
 import { cleaningBookingRepo } from "@/server/repositories/cleaning-booking.repo";
 import { profileService } from "@/server/services/profile.service";
 import type {
@@ -72,6 +73,7 @@ function toDTO(
     roomNo: row.roomNo,
     seat: row.seat,
     status: row.status as CleaningBookingDTO["status"],
+    canCancel: row.status === "Confirmed" && canCancelCleaning(row.bookingDate),
   };
 }
 
@@ -182,6 +184,36 @@ export const cleaningService = {
     }
 
     return toDTO(result.row, student.wing);
+  },
+
+  /**
+   * Cancel (delete) one of my bookings. Allowed until 11:59 PM of the day before the booking date.
+   * The row is removed from the database, not marked as cancelled, so the seat is free again at once.
+   */
+  async cancel(email: string, bookingId: string): Promise<void> {
+    const student = await profileService.requireProfile(email);
+    const row = await cleaningBookingRepo.findById(bookingId);
+
+    // Someone else's booking looks the same as one that does not exist.
+    if (!row || row.studentId !== student.studentId) {
+      throw new NotFoundError("Booking not found.");
+    }
+
+    if (row.status !== "Confirmed") {
+      throw new ConflictError("This cleaning has already been done, so it cannot be cancelled.");
+    }
+
+    if (!canCancelCleaning(row.bookingDate)) {
+      throw new ValidationError(
+        `A booking can be cancelled only until 11:59 PM on the day before the cleaning (${formatDateLabel(row.bookingDate)}).`,
+      );
+    }
+
+    const deleted = await cleaningBookingRepo.deleteConfirmed(row.bookingId, student.studentId);
+
+    if (!deleted) {
+      throw new ConflictError("This booking was already cancelled.");
+    }
   },
 
   /** My bookings, soonest first. Empty (not an error) while there is no profile. */
