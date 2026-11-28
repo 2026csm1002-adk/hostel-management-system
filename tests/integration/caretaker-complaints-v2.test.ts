@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { COMPLAINT_CATEGORIES } from "@/lib/constants";
+import { COMPLAINT_CATEGORIES, RESOLVED_COMPLAINT_KEEP_DAYS } from "@/lib/constants";
 import { wingsOf } from "@/lib/hostels";
 import { loadCatalog } from "@/server/services/hostel-catalog.service";
 import { complaintExportQuerySchema } from "@/lib/validators/caretaker-complaint.schema";
@@ -112,10 +112,10 @@ describe("Caretaker complaints: card data", () => {
   });
 });
 
-describe("Caretaker complaints: resolved ones vanish after 2 days", () => {
+describe("Caretaker complaints: resolved ones vanish after RESOLVED_COMPLAINT_KEEP_DAYS days", () => {
   beforeEach(() => reset());
 
-  it("a complaint resolved 3 days ago is gone, one resolved 1 day ago is still listed", async () => {
+  it("a complaint resolved past the limit is gone, one resolved 1 day ago is still listed", async () => {
     const c1 = await asUser("c1@iitrpr.ac.in");
 
     await student(1, "satluj");
@@ -126,7 +126,7 @@ describe("Caretaker complaints: resolved ones vanish after 2 days", () => {
     await caretaker.updateStatus(c1, old.id, "Resolved");
     await caretaker.updateStatus(c1, fresh.id, "Resolved");
 
-    await patch(old.id, { resolvedAt: ago(3) });
+    await patch(old.id, { resolvedAt: ago(RESOLVED_COMPLAINT_KEEP_DAYS + 1) });
     await patch(fresh.id, { resolvedAt: ago(1) });
 
     expect(
@@ -134,7 +134,7 @@ describe("Caretaker complaints: resolved ones vanish after 2 days", () => {
     ).toEqual(["Fresh fan"]);
   });
 
-  it("just resolved is listed; just over 2 days is hidden", async () => {
+  it("just resolved is listed; just over the limit is hidden", async () => {
     const c1 = await asUser("c1@iitrpr.ac.in");
 
     await student(1, "satluj");
@@ -146,7 +146,7 @@ describe("Caretaker complaints: resolved ones vanish after 2 days", () => {
     expect(await caretaker.list(c1)).toHaveLength(1);
 
     await patch(a.id, { resolvedAt: new Date(
-      Date.now() - (2 * 24 * 60 * 60 * 1000 + 60 * 1000),
+      Date.now() - (RESOLVED_COMPLAINT_KEEP_DAYS * 24 * 60 * 60 * 1000 + 60 * 1000),
     ).toISOString() });
 
     expect(await caretaker.list(c1)).toHaveLength(0);
@@ -161,7 +161,7 @@ describe("Caretaker complaints: resolved ones vanish after 2 days", () => {
 
     await caretaker.updateStatus(c1, made.id, "Resolved");
 
-    await patch(made.id, { resolvedAt: ago(5) });
+    await patch(made.id, { resolvedAt: ago(RESOLVED_COMPLAINT_KEEP_DAYS + 1) });
 
     expect(await caretaker.list(c1)).toHaveLength(0);
 
@@ -214,7 +214,7 @@ describe("Caretaker complaints: resolved ones vanish after 2 days", () => {
     await complain(1, "Plumbing");
     await caretaker.updateStatus(c1, a.id, "Resolved");
 
-    await patch(a.id, { resolvedAt: ago(4) });
+    await patch(a.id, { resolvedAt: ago(RESOLVED_COMPLAINT_KEEP_DAYS + 1) });
 
     expect(
       await caretaker.list(c1, "Plumbing"),
@@ -506,7 +506,7 @@ describe("Caretaker complaints: CSV and PDF with categories and the 2-day rule",
     expect(body).not.toContain("Fan broken");
   });
 
-  it("CSV and PDF leave out complaints resolved more than 2 days ago", async () => {
+  it("CSV and PDF leave out complaints resolved past the keep limit", async () => {
     const c1 = await asUser("c1@iitrpr.ac.in");
 
     await student(1, "satluj");
@@ -517,14 +517,14 @@ describe("Caretaker complaints: CSV and PDF with categories and the 2-day rule",
 
     await caretaker.updateStatus(c1, old.id, "Resolved");
 
-    await patch(old.id, { resolvedAt: ago(3) });
+    await patch(old.id, { resolvedAt: ago(RESOLVED_COMPLAINT_KEEP_DAYS + 1) });
 
     const csv = text(await caretaker.export(c1, "csv"));
 
     expect(csv).not.toContain("Long gone");
     expect(csv).toContain("Still here");
 
-    // The PDF has one page per category (empty categories say "No complaints."), so the page count is fixed.
+    // The PDF has one page per category (empty categories say "No complaints.") plus a Resolved and a Cancelled page, so the page count is fixed.
     const pdf = await caretaker.export(c1, "pdf");
 
     const raw = String.fromCharCode(
@@ -533,7 +533,7 @@ describe("Caretaker complaints: CSV and PDF with categories and the 2-day rule",
 
     expect(
       raw.match(/\/Type\s*\/Page(?![A-Za-z])/g) ?? [],
-    ).toHaveLength(COMPLAINT_CATEGORIES.length);
+    ).toHaveLength(COMPLAINT_CATEGORIES.length + 2); // + the Resolved and the Cancelled page
 
     expect(raw).toContain("Still here");
     expect(raw).not.toContain("Long gone");

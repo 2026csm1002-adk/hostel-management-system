@@ -177,7 +177,7 @@ describe("room swap: the caretaker picks the wing, the student's room changes on
     await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "ZZ", room: "204" })).rejects.toThrow(/wing/i);
     await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "SW", room: "045" })).rejects.toThrow(/room/i);
     const done = await caretakerSwapService.assignRoom(caretaker, id, { wing: "sw", room: " 204 " });
-    expect(done).toMatchObject({ status: "RoomAssigned", assignedRoom: "SW-204" });
+    expect(done).toMatchObject({ status: "RoomAssigned", assignedWing: "SW", assignedRoom: "204" });
     expect(done.hostelWings).toEqual(expect.arrayContaining(["SE", "SW"]));
     expect(await studentRepo.findById("2026CSM1001")).toMatchObject({ wing: "SE", roomNo: "207" }); // not until the student accepts
   });
@@ -188,7 +188,7 @@ describe("room swap: the caretaker picks the wing, the student's room changes on
     await hostelDetailService.save(caretaker, { floors: [{ wing: "SW", floor: 1, roomStart: "201", roomEnd: "230", notForStudents: "205" }] });
     await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "SW", room: "250" })).rejects.toThrow(/201 to 230/);
     await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "SW", room: "205" })).rejects.toThrow(/not available/);
-    await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "SW", room: "206" })).resolves.toMatchObject({ assignedRoom: "SW-206" });
+    await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "SW", room: "206" })).resolves.toMatchObject({ assignedWing: "SW", assignedRoom: "206" });
   });
 
   it("when the student accepts, wing and room number are updated; declining changes nothing", async () => {

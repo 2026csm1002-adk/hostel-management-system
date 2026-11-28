@@ -36,7 +36,7 @@ describe("Integration: student answers the assigned room", () => {
   it("RoomAssigned: the student can accept or reject, and can still cancel", async () => {
     const { id } = await toRoomAssigned();
     const [mine] = await swapService.listMine(email(1));
-    expect(mine).toMatchObject({ status: "RoomAssigned", assignedRoom: "SE-305", canRespondToRoom: true, canCancel: true, cancelNeedsReason: true });
+    expect(mine).toMatchObject({ status: "RoomAssigned", assignedWing: "SE", assignedRoom: "305", canRespondToRoom: true, canCancel: true, cancelNeedsReason: true });
     // still counts as open: no second request yet
     await expect(swapService.submit(email(1), { reason: "Another request" })).rejects.toThrow(/already have a room swap request/);
     expect(id).toBe(mine.id);
@@ -68,7 +68,7 @@ describe("Integration: student answers the assigned room", () => {
     expect(done).toMatchObject({ status: "RoomDeclined", roomResponseReason: reason, canCancel: false, canRespondToRoom: false });
 
     const [seenByCaretaker] = await caretakerSwapService.list(caretaker);
-    expect(seenByCaretaker).toMatchObject({ status: "RoomDeclined", roomResponseReason: reason, assignedRoom: "SE-305" });
+    expect(seenByCaretaker).toMatchObject({ status: "RoomDeclined", roomResponseReason: reason, assignedWing: "SE", assignedRoom: "305" });
     const [seenByWarden] = await swapService.listForWarden(warden);
     expect(seenByWarden).toMatchObject({ status: "RoomDeclined", roomResponseReason: reason });
 

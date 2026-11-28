@@ -11,7 +11,7 @@ import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { sql } from "drizzle-orm";
-import { mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as schema from "../src/server/db/schema";
 
@@ -28,10 +28,26 @@ if (!(globalThis as { client?: unknown }).client) {
   for (const f of [file, `${file}-journal`, `${file}-wal`, `${file}-shm`]) rmSync(f, { force: true });
 }
 
+// The journal in ./drizzle may list a migration whose .sql file is not there (e.g. 0003_hostel_admin_layout), and
+// migrate() stops on it. So the tests migrate from a copy of the folder that only keeps the entries that exist;
+// ensureColumns() below adds whatever those missing migrations would have added.
+function usableMigrations(): string {
+  const source = path.resolve(process.cwd(), "drizzle");
+  const target = path.join(dir, `migrations-${process.pid}`);
+  rmSync(target, { recursive: true, force: true });
+  mkdirSync(path.join(target, "meta"), { recursive: true });
+  const journal = JSON.parse(readFileSync(path.join(source, "meta", "_journal.json"), "utf8")) as { entries: { tag: string }[] };
+  journal.entries = journal.entries.filter((e) => existsSync(path.join(source, `${e.tag}.sql`)));
+  for (const e of journal.entries) copyFileSync(path.join(source, `${e.tag}.sql`), path.join(target, `${e.tag}.sql`));
+  writeFileSync(path.join(target, "meta", "_journal.json"), JSON.stringify(journal));
+  return target;
+}
+const migrationsFolder = usableMigrations();
+
 // Imported only now, so the client above sees the test URL.
 const { db } = await import("@/server/db/client");
 
-await migrate(db, { migrationsFolder: path.resolve(process.cwd(), "drizzle") });
+await migrate(db, { migrationsFolder });
 
 // The ./drizzle migration may be older than the schema. These two columns are added when they are missing.
 async function ensureColumns(target: { all: typeof db.all; run: typeof db.run }) {
@@ -41,6 +57,7 @@ async function ensureColumns(target: { all: typeof db.all; run: typeof db.run })
   };
   await ensure("student", "mobile_no");
   await ensure("swap_request", "caretaker_comment");
+  await ensure("swap_request", "assigned_wing");
   await ensure("hostel", "wings");
   await ensure("hostel", "rooms_start_at", "integer");
   await ensure("hostel", "shared_slots", "integer");
@@ -50,7 +67,7 @@ await ensureColumns(db);
 export async function createTestDatabase() {
   const client = createClient({ url: "file::memory:" });
   const memoryDb = drizzle(client, { schema });
-  await migrate(memoryDb, { migrationsFolder: path.resolve(process.cwd(), "drizzle") });
+  await migrate(memoryDb, { migrationsFolder });
   await ensureColumns(memoryDb);
   await client.execute(`PRAGMA foreign_keys = ON;`);
   return { db: memoryDb, client };

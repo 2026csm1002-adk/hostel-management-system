@@ -51,6 +51,8 @@ describe("Database update (npm run db:update)", () => {
       "student.mobile_no",
       "student.mobile_no unique",
       "swap_request",
+      "swap_request.assigned_wing",
+      "swap_setting",
     ]);
 
     // data kept

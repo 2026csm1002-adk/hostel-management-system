@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import { CANCELLED_COMPLAINT_KEEP_DAYS } from "@/lib/constants";
 import { addDays, canCancelCleaning, todayISO } from "@/lib/dates";
 import { db } from "@/server/db/client";
 import { attachment, cleaningBooking, complaint, swapRequest } from "@/server/db/schema";
@@ -107,7 +108,7 @@ describe("Integration: student cancellations", () => {
       ).rejects.toThrow(/cancelled/);
     });
 
-    it("cancelled complaints are never in the caretaker's downloads, but still show in the list", async () => {
+    it("cancelled complaints are only on the Cancelled sheet of the caretaker's Excel (never in the other sheets or the CSV), and still show in the list", async () => {
       await profileService.upsertProfile(email(1), profile(1));
       const keep = await complaintService.create(email(1), { category: "Plumbing", description: "Keep this one" });
       const gone = await complaintService.create(email(1), { category: "Plumbing", description: "Cancel this one" });
@@ -123,22 +124,26 @@ describe("Integration: student cancellations", () => {
         await wb.xlsx.load(file.body as Uint8Array as never);
         const text = JSON.stringify(wb.worksheets.map((w) => w.getSheetValues()));
         expect(text).toContain("Keep this one");
-        expect(text).not.toContain("Cancel this one");
+        // The cancelled complaint is kept on its own sheet (the one with a "Cancelled On" column) and nowhere else.
+        for (const sheet of wb.worksheets) {
+          const sheetText = JSON.stringify(sheet.getSheetValues());
+          expect(sheetText.includes("Cancel this one")).toBe(sheetText.includes("Cancelled On"));
+        }
       }
       const csv = await caretakerComplaintService.export(caretaker, "csv", undefined, "all");
       expect(String(csv.body)).not.toContain("Cancel this one");
       expect(keep.id).toBeTruthy();
     });
 
-    it("a cancelled complaint is deleted 5 days after cancellation", async () => {
+    it("a cancelled complaint is deleted CANCELLED_COMPLAINT_KEEP_DAYS days after cancellation", async () => {
       await profileService.upsertProfile(email(1), profile(1));
       const c = await complaintService.create(email(1), { category: "Plumbing", description: "Tap leaks" });
       await complaintService.cancel(email(1), c.id);
 
-      await setComplaint(c.id, { cancelledAt: daysAgoISO(4) });
-      expect(await complaintService.listMine(email(1))).toHaveLength(1); // still visible on day 4
+      await setComplaint(c.id, { cancelledAt: daysAgoISO(CANCELLED_COMPLAINT_KEEP_DAYS - 1) });
+      expect(await complaintService.listMine(email(1))).toHaveLength(1); // still kept the day before the limit
 
-      await setComplaint(c.id, { cancelledAt: daysAgoISO(6) });
+      await setComplaint(c.id, { cancelledAt: daysAgoISO(CANCELLED_COMPLAINT_KEEP_DAYS + 1) });
       expect(await complaintService.listMine(email(1))).toHaveLength(0);
       expect(await db.select().from(complaint)).toHaveLength(0); // really gone from the database
     });
@@ -154,7 +159,7 @@ describe("Integration: student cancellations", () => {
       const rows = await db.select().from(complaint);
       expect(rows.map((r) => r.status)).toEqual(["Cancelled", "Cancelled"]);
 
-      await db.update(complaint).set({ cancelledAt: daysAgoISO(6) });
+      await db.update(complaint).set({ cancelledAt: daysAgoISO(CANCELLED_COMPLAINT_KEEP_DAYS + 1) });
       expect(await complaintService.listMine(email(1))).toHaveLength(0);
       expect(await db.select().from(complaint)).toHaveLength(0);
     });
