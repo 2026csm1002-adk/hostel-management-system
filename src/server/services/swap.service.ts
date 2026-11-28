@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { reapplyDate, reapplyMessage } from "@/lib/swap-labels";
+import { SWAP_DISABLED_MESSAGE, reapplyDate, reapplyMessage } from "@/lib/swap-labels";
 import {
   ALLOWED_ATTACHMENT_TYPES,
   MAX_ATTACHMENT_BYTES,
@@ -19,6 +19,7 @@ import { addNote, notesFor } from "@/server/swap-notes";
 import { mobileRepo } from "@/server/repositories/mobile.repo";
 import { attachmentRepo } from "@/server/repositories/attachment.repo";
 import { requireHostel, requireRole } from "@/server/services/auth.service";
+import { swapSettingRepo } from "@/server/repositories/swap-setting.repo";
 import { studentRepo } from "@/server/repositories/student.repo";
 import {
   swapRequestRepo,
@@ -148,6 +149,11 @@ export const swapService = {
     driveAccessToken?: string | null,
   ): Promise<SwapDTO> {
     const student = await profileService.requireProfile(email);
+
+    // The caretaker can switch new requests off for the hostel (requests already in progress are not affected).
+    if (!(await swapSettingRepo.isEnabled(student.hostelId))) {
+      throw new ConflictError(SWAP_DISABLED_MESSAGE);
+    }
 
     // One request at a time: a new one is allowed only when the previous one was rejected or got its room.
     const mine = await swapRequestRepo.listByStudent(student.studentId);

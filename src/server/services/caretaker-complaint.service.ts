@@ -1,4 +1,5 @@
 import { hostelRepo } from "@/server/repositories/hostel.repo";
+import { RESOLVED_COMPLAINT_KEEP_DAYS } from "@/lib/constants";
 import { daysBetween, isoDateInZone, todayISO } from "@/lib/dates";
 import { ConflictError, NotFoundError } from "@/server/errors";
 import { caretakerComplaintRepo, type ComplaintWithStudent } from "@/server/repositories/caretaker-complaint.repo";
@@ -19,8 +20,8 @@ const NEXT_STATUS: Record<string, ComplaintStatus[]> = {
   Cancelled: [], // the student cancelled it
 };
 
-// A resolved complaint disappears from the caretaker's list 2 days after it was resolved.
-const HIDE_RESOLVED_AFTER_MS = 2 * 24 * 60 * 60 * 1000;
+// A resolved complaint disappears from the caretaker's list (and downloads) RESOLVED_COMPLAINT_KEEP_DAYS (6 months) after it was resolved.
+const HIDE_RESOLVED_AFTER_MS = RESOLVED_COMPLAINT_KEEP_DAYS * 24 * 60 * 60 * 1000;
 const stillShown = ({ complaint }: ComplaintWithStudent) =>
   complaint.status !== "Resolved" ||
   !complaint.resolvedAt ||
@@ -33,6 +34,8 @@ async function toStaffDTO({ complaint, student }: ComplaintWithStudent): Promise
     description: complaint.description,
     status: complaint.status as ComplaintStatus,
     createdAt: complaint.createdAt,
+    resolvedAt: complaint.resolvedAt,
+    cancelledAt: complaint.cancelledAt,
     daysOld: daysBetween(isoDateInZone(new Date(complaint.createdAt)), todayISO()),
     studentName: student.fullName,
     email: student.googleEmail,
@@ -48,7 +51,7 @@ export const caretakerComplaintService = {
   /** Complaints of students living in my hostel, newest first; optional category filter. */
   async list(user: SessionUser, category?: ComplaintCategory): Promise<StaffComplaintDTO[]> {
     requireRole(user, ["Caretaker"]);
-    await complaintRepo.purgeExpiredCancelled(); // cancelled complaints disappear 5 days after cancellation
+    await complaintRepo.purgeExpiredCancelled(); // cancelled complaints disappear 6 months after cancellation
     const rows = await caretakerComplaintRepo.listByHostel(requireHostel(user), category);
     return Promise.all(rows.filter(stillShown).map(toStaffDTO));
   },
@@ -83,8 +86,9 @@ export const caretakerComplaintService = {
   },
 
   /**
-   * Download for my hostel. scope "new" = only new (Open) complaints; "all" = new first, then in process
-   * (resolved and cancelled ones are never included). The files are grouped by category.
+   * Download for my hostel. scope "new" = only new (Open) complaints; "all" = new first, then in process.
+   * The files are grouped by category. The "all" Excel and PDF also get two extra sheets / pages: "Resolved" (every
+   * resolved complaint) and "Cancelled" (every cancelled complaint), both kept for about 6 months.
    */
   async export(
     user: SessionUser,
@@ -100,7 +104,16 @@ export const caretakerComplaintService = {
     const rows = everyone.filter((r) => (scope === "new" ? r.status === "Open" : r.status !== "Resolved" && r.status !== "Cancelled"));
     const filename = `${scope}-complaints-${hostelId}${category ? `-${category.toLowerCase()}` : ""}-${todayISO()}.${format}`;
     const hostelName = (await hostelRepo.findById(hostelId))?.name ?? hostelId;
-    const opts = { showStatus: scope === "all", categories: category ? [category] : undefined };
+    const opts = {
+      showStatus: scope === "all",
+      categories: category ? [category] : undefined,
+      ...(scope === "all"
+        ? {
+            resolved: everyone.filter((r) => r.status === "Resolved"),
+            cancelled: everyone.filter((r) => r.status === "Cancelled"),
+          }
+        : {}),
+    };
     if (format === "xlsx") return complaintExportService.xlsx(rows, filename, opts);
     if (format === "csv") return complaintExportService.csv(rows, filename, opts);
     return complaintExportService.pdf(rows, hostelName, filename, { ...opts, title: scope === "new" ? "New" : "New and in process" });

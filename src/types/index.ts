@@ -87,7 +87,8 @@ export type SwapDTO = {
   createdAt: string;
   attachmentName: string | null;
   attachmentUrl: string | null;
-  assignedRoom: string | null;
+  assignedWing: string | null; // wing the caretaker assigned ("SE"); null while no room is assigned
+  assignedRoom: string | null; // room number the caretaker assigned ("294")
   wardenComment: string | null;
   canCancel: boolean; // true until the request is Rejected, the room is accepted / declined, or it is already Cancelled
   cancelNeedsReason: boolean; // true once the request has been forwarded to the warden

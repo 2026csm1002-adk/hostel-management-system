@@ -1,7 +1,7 @@
 import { CANCELLED_SWAP_KEEP_DAYS } from "@/lib/constants";
 import { db } from "@/server/db/client";
 import { attachment, student, swapRequest } from "@/server/db/schema";
-import { splitAssignedRoom } from "@/lib/assigned-room";
+import { readAssignedRoom } from "@/lib/assigned-room";
 import { and, desc, eq, inArray, isNotNull, lt, ne, or } from "drizzle-orm";
 
 export type SwapRequestRow = typeof swapRequest.$inferSelect;
@@ -93,7 +93,7 @@ export const swapRequestRepo = {
         .returning();
 
       if (updated && patch.status === "RoomAccepted") {
-        const room = splitAssignedRoom(updated.assignedRoom);
+        const room = readAssignedRoom(updated);
         if (room) {
           await tx
             .update(student)

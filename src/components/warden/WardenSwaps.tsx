@@ -1,6 +1,7 @@
 "use client";
 
 import { Ticket, daysAgo } from "@/components/shared/Ticket";
+import { formatAssignedRoom } from "@/lib/assigned-room";
 import { useApi } from "@/components/shared/useApi";
 import type { StaffSwapDTO } from "@/types";
 import { DecisionPanel } from "./DecisionPanel";
@@ -15,7 +16,7 @@ function SwapTicket({ s, onDone }: { s: StaffSwapDTO; onDone: () => void }) {
     ...(s.status === "Accepted" ? ["Accepted. The caretaker will assign a room."] : []),
     ...(s.status === "AwaitingRoom" ? ["Accepted. The caretaker is waiting for a free room."] : []),
     ...(s.status === "Waiting" ? ["Accepted. No room is free yet; the caretaker will assign one when it is."] : []),
-    ...(s.assignedRoom ? [`New room assigned: ${s.assignedRoom}`] : []),
+    ...(s.assignedRoom ? [`New room assigned: ${formatAssignedRoom(s.assignedWing, s.assignedRoom)}`] : []),
     ...(s.status === "RoomAssigned" ? ["Waiting for the student to accept or reject the assigned room."] : []),
     ...(s.status === "RoomAccepted" ? ["The student accepted the assigned room."] : []),
     ...(s.status === "RoomDeclined"

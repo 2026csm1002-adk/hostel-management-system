@@ -35,6 +35,10 @@ export function daysUntil(reapplyAt: Date, now: Date = new Date()): number {
   return Math.max(0, Math.ceil((reapplyAt.getTime() - now.getTime()) / DAY_MS));
 }
 
+/** The pop-up / error a student gets when the caretaker has switched new swap requests off. */
+export const SWAP_DISABLED_MESSAGE =
+  "Room swap request is disabled by the caretaker. In case of emergency, please contact the caretaker.";
+
 /** The text of the pop-up / error shown when the student tries to apply too early. */
 export function reapplyMessage(status: string, closedAt: string, now: Date = new Date()): string {
   const on = reapplyDate(closedAt);

@@ -63,7 +63,7 @@ export const complaintService = {
   async listMine(email: string): Promise<ComplaintDTO[]> {
     const profile = await profileService.getProfile(email);
     if (!profile) return [];
-    await complaintRepo.purgeExpiredCancelled(); // cancelled complaints disappear 5 days after cancellation
+    await complaintRepo.purgeExpiredCancelled(); // cancelled complaints disappear 6 months after cancellation
     const rows = await complaintRepo.listByStudent(profile.studentId);
     const replaced = new Set(rows.map((r) => r.reregisteredFrom).filter(Boolean));
     return rows.map((r) => toDTO(r, replaced.has(r.complaintId)));
@@ -102,8 +102,8 @@ export const complaintService = {
   /**
    * The student cancels their own complaint, but only while it is still Open (the caretaker has not marked it
    * "in progress"). The complaint is NOT deleted: it shows as "Cancelled" and is removed
-   * CANCELLED_COMPLAINT_KEEP_DAYS days later (see complaintRepo.purgeExpiredCancelled). The caretaker's Excel/PDF/CSV
-   * downloads never include cancelled complaints.
+   * CANCELLED_COMPLAINT_KEEP_DAYS days (6 months) later (see complaintRepo.purgeExpiredCancelled). The caretaker's
+   * "All Complaint" Excel/PDF list it on the "Cancelled" sheet / page until then.
    */
   async cancel(email: string, complaintId: string): Promise<ComplaintDTO> {
     const student = await profileService.requireProfile(email);

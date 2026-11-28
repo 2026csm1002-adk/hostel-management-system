@@ -17,3 +17,10 @@ export const forwardSchema = z.object({
 });
 
 export type ForwardInput = z.infer<typeof forwardSchema>;
+
+// The caretaker switches new swap requests on or off for the hostel.
+export const swapSettingSchema = z.object({
+  enabled: z.boolean({ error: "Choose on or off" }),
+});
+
+export type SwapSettingInput = z.infer<typeof swapSettingSchema>;

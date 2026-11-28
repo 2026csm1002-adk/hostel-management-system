@@ -71,11 +71,15 @@ async function posts(): Promise<StaffRow[]> {
  * The email must be an institute email and must not belong to anybody else (staff, admin or student).
  * `ownStaffIds`: people who are edited in the same request. Their current email may be reused, because they are
  * moving to another one (this is what lets the warden and the caretaker swap emails).
+ * `role`: the post the email is for. An administrator's email is allowed for the Warden post only: an administrator
+ * can also be a warden, and at login they are then asked which of the two to continue as (/choose-role).
  */
-async function assertEmailFree(email: string, ownStaffIds: string[] = []): Promise<void> {
+async function assertEmailFree(email: string, ownStaffIds: string[] = [], role?: "Warden" | "Caretaker" | "Supervisor"): Promise<void> {
   const domain = process.env.ALLOWED_EMAIL_DOMAIN?.trim().toLowerCase();
   if (domain && !email.endsWith("@" + domain)) throw new ValidationError(`Use an @${domain} email address.`);
-  if (isAdminEmail(email)) throw new ConflictError(`${email} belongs to an administrator.`);
+  if (isAdminEmail(email) && role !== "Warden") {
+    throw new ConflictError(`${email} belongs to an administrator. An administrator can be added only as a warden.`);
+  }
   const staff = await staffUserRepo.findByEmail(email);
   if (staff && !ownStaffIds.includes(staff.staffId)) {
     throw new ConflictError(`${email} is already used by ${staff.fullName} (${staff.role}).`);
@@ -100,7 +104,7 @@ export const adminService = {
     const id = slug(input.name);
     await assertNameFree(input.name);
     // Check everything first, so a bad email does not leave a half-created hostel behind.
-    for (const p of [input.warden, input.caretaker]) if (p) await assertEmailFree(p.email);
+    for (const [role, p] of [["Warden", input.warden], ["Caretaker", input.caretaker]] as const) if (p) await assertEmailFree(p.email, [], role);
 
     await hostelRepo.insert({
       hostelId: id,
@@ -155,8 +159,8 @@ export const adminService = {
     const existing = (role: PostRole) => current.find((s) => s.role === role);
     // Both posts may be edited together (even swapping their emails), so each may reuse the other's current email.
     const beingEdited = (["Warden", "Caretaker"] as const).filter((r) => (r === "Warden" ? input.warden : input.caretaker) && existing(r)).map((r) => existing(r)!.staffId);
-    for (const [, p] of [["Warden", input.warden], ["Caretaker", input.caretaker]] as const) {
-      if (p) await assertEmailFree(p.email, beingEdited);
+    for (const [role, p] of [["Warden", input.warden], ["Caretaker", input.caretaker]] as const) {
+      if (p) await assertEmailFree(p.email, beingEdited, role);
     }
 
     await hostelRepo.update(hostelId, {
@@ -194,7 +198,7 @@ export const adminService = {
 
   async addSupervisor(user: SessionUser, input: PersonInput): Promise<AdminPerson> {
     requireRole(user, ["Admin"]);
-    await assertEmailFree(input.email);
+    await assertEmailFree(input.email, [], "Supervisor");
     const s = await staffUserRepo.insert({ staffId: randomUUID(), fullName: input.fullName, googleEmail: input.email, role: "Supervisor", hostelId: null });
     return { id: s.staffId, fullName: s.fullName, email: s.googleEmail };
   },
@@ -204,7 +208,7 @@ export const adminService = {
     requireRole(user, ["Admin"]);
     const s = await staffUserRepo.findById(staffId);
     if (!s) throw new NotFoundError("Person not found.");
-    await assertEmailFree(input.email, [staffId]);
+    await assertEmailFree(input.email, [staffId], s.role as "Warden" | "Caretaker" | "Supervisor");
     await staffUserRepo.update(staffId, { fullName: input.fullName, googleEmail: input.email });
     return { id: staffId, fullName: input.fullName, email: input.email };
   },

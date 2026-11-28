@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { signOut } from "next-auth/react";
+import { Logo } from "@/components/layout/Logo";
 
 type NavbarProps = {
   userEmail: string;
@@ -13,9 +14,20 @@ type NavbarProps = {
 export function Navbar({ userEmail, roleLabel, tabColor, canSwitchRole }: NavbarProps) {
   return (
     <header className="sticky top-0 z-20 bg-ink text-white">
+      {/* Wide screens: the logo sits in the empty space at the far left and is as tall as the whole bar.
+          p-2 = the gap around it (use p-0 to touch the edges). min-[1400px] = the screen width where it starts to show. */}
+      <div className="absolute inset-y-0 left-0 hidden items-center p-2 min-[1400px]:flex">
+        <Logo fill />
+      </div>
       <div className="mx-auto max-w-[1140px] px-5 pt-3.5">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pb-3">
-          <h1 className="text-lg font-semibold">Hostel Management System</h1>
+          <div className="flex items-center gap-3">
+            {/* Smaller screens have no free space at the side, so the logo stays in front of the title. */}
+            <div className="min-[1400px]:hidden">
+              <Logo height={48} />
+            </div>
+            <h1 className="text-lg font-semibold">Hostel Management System</h1>
+          </div>
           <span className="text-[12.5px] text-[#B9C2CC]">{userEmail}</span>
           {canSwitchRole && (
             <Link

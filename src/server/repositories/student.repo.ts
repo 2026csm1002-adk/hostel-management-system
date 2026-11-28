@@ -1,6 +1,6 @@
 import { db } from "@/server/db/client";
-import { student } from "@/server/db/schema";
-import { and, asc, count, eq, sql } from "drizzle-orm";
+import { attachment, cleaningBooking, complaint, student, swapRequest } from "@/server/db/schema";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { isUniqueViolation } from "@/server/db/errors";
 import { ConflictError } from "@/server/errors";
 
@@ -68,6 +68,32 @@ export const studentRepo = {
   /** The caretaker moves a student to another wing / room. */
   async updateRoom(studentId: string, wing: string, roomNo: string): Promise<void> {
     await db.update(student).set({ wing, roomNo }).where(eq(student.studentId, studentId));
+  },
+
+  /**
+   * Removes a student completely, in ONE transaction (all of it happens or none of it):
+   * their swap requests (and the swap attachments), complaints, cleaning bookings and finally the profile itself
+   * (hostel, wing, room, course, batch, mobile number). Nothing about them is left behind. The next time the student
+   * opens the app they have no profile, so they fill in the hostel details again.
+   * Returns how many requests of each kind were deleted.
+   */
+  async removeWithDependents(studentId: string): Promise<{ swapRequests: number; complaints: number; cleaningBookings: number }> {
+    return db.transaction(async (tx) => {
+      const swaps = await tx
+        .delete(swapRequest)
+        .where(eq(swapRequest.studentId, studentId))
+        .returning({ attachmentId: swapRequest.attachmentId });
+      const files = swaps.map((s) => s.attachmentId).filter((a): a is string => !!a);
+      if (files.length > 0) await tx.delete(attachment).where(inArray(attachment.attachmentId, files));
+
+      // a complaint can point at an older complaint of the same student (re-registered): cut those links first
+      await tx.update(complaint).set({ reregisteredFrom: null }).where(eq(complaint.studentId, studentId));
+      const complaints = await tx.delete(complaint).where(eq(complaint.studentId, studentId)).returning({ id: complaint.complaintId });
+      const bookings = await tx.delete(cleaningBooking).where(eq(cleaningBooking.studentId, studentId)).returning({ id: cleaningBooking.bookingId });
+
+      await tx.delete(student).where(eq(student.studentId, studentId));
+      return { swapRequests: swaps.length, complaints: complaints.length, cleaningBookings: bookings.length };
+    });
   },
 
   async upsert(row: NewStudentRow): Promise<StudentRow> {

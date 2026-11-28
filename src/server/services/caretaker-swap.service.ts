@@ -1,6 +1,7 @@
 import type { Catalog } from "@/lib/hostel-catalog";
 import { studentRoomError } from "@/lib/hostel-detail";
 import { wingError, wingsOf } from "@/lib/hostels";
+import { formatAssignedRoom } from "@/lib/assigned-room";
 import { roomError } from "@/lib/room";
 import { loadCatalog } from "@/server/services/hostel-catalog.service";
 import { hostelDetailRepo } from "@/server/repositories/hostel-detail.repo";
@@ -59,7 +60,7 @@ async function toDTO(
       ? fileStorage.viewUrl(attachment.storageFileId)
       : null,
     caretakerComment: swap.caretakerComment,
-    assignedRoom: swap.assignedRoom,
+    assignedRoom: formatAssignedRoom(swap), // shown as "SE-294"
     cancelledAt: swap.cancelledAt,
     cancelReason: swap.cancelReason,
     roomRespondedAt: swap.roomRespondedAt,
@@ -257,8 +258,9 @@ export const caretakerSwapService = {
 
     // The request is closed now: every message on it is wiped (the room and status stay).
     const updated = await swapRequestRepo.update(swapId, {
-      // stored as "SE-294". When the student accepts, their wing and room number are updated from it.
-      assignedRoom: `${wing}-${room}`,
+      // wing and room number go into their own columns. When the student accepts, their wing and room number are updated from them.
+      assignedWing: wing,
+      assignedRoom: room,
       status: "RoomAssigned",
       wardenComment: null,
       caretakerComment: null,

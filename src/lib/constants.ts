@@ -8,7 +8,8 @@ export const REREGISTER_AFTER_DAYS = 7;
 
 // Cancellation rules
 export const CLEANING_CANCEL_MIN_DAYS_AHEAD = 1; // cancel until 11:59 PM of the day before the booking date
-export const CANCELLED_COMPLAINT_KEEP_DAYS = 5; // a cancelled complaint stays visible (as "Cancelled") this long, then it is deleted
+export const CANCELLED_COMPLAINT_KEEP_DAYS = 180; // a cancelled complaint is kept (shown as "Cancelled" and in the caretaker's "Cancelled" Excel/PDF sheet) about 6 months, then it is deleted
+export const RESOLVED_COMPLAINT_KEEP_DAYS = 180; // a resolved complaint stays in the caretaker's list and in the "Resolved" Excel/PDF sheet about 6 months, then it is hidden
 export const CANCELLED_SWAP_KEEP_DAYS = 60; // a cancelled swap request (and its message) is deleted from the database after 60 days
 export const SWAP_REAPPLY_AFTER_DAYS = 60; // after a rejection, a cancellation or an answered room the student can apply again only after this many days
 export const SWAP_CANCEL_REASON_MIN_CHARS = 10; // justification needed once the request was forwarded to the warden

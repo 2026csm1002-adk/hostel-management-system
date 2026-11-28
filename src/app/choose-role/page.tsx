@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth, signOut, unstable_update } from "@/auth";
+import { Logo } from "@/components/layout/Logo";
 import { ROLE_HOME } from "@/lib/constants";
 import type { Role } from "@/types";
 
@@ -31,7 +32,10 @@ export default async function ChooseRole() {
   if (roles.length < 2) redirect("/");
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#F4F6F5] p-5">
+    <main className="relative flex min-h-screen items-center justify-center bg-[#F4F6F5] p-5">
+      <div className="absolute left-5 top-4">
+        <Logo height={56} />
+      </div>
       <div className="w-full max-w-[440px] rounded-[3px] border border-line bg-white px-7 py-8">
         <h1 className="text-xl font-semibold">Continue as</h1>
         <p className="mt-2 text-sm text-ink-soft">

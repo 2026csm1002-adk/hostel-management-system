@@ -8,9 +8,14 @@ import { StudentActions } from "./StudentActions";
 import { useProfile } from "./useProfile";
 
 export function StudentDashboard({ fallback }: { fallback: { rollNo: string | null; batch: string | null } }) {
-  const { profile, loading, error } = useProfile();
+  const { profile, loading, error, reload: reloadProfile } = useProfile();
   const [refreshKey, setRefreshKey] = useState(0);
-  const refresh = useCallback(() => setRefreshKey((n) => n + 1), []);
+  // Refreshing the page also reloads the profile, so the wing / room in the strip above is the new one right after
+  // the student accepts the room the caretaker assigned.
+  const refresh = useCallback(() => {
+    setRefreshKey((n) => n + 1);
+    reloadProfile();
+  }, [reloadProfile]);
 
   // Keep the page current: a request the warden rejects, or a room the caretaker assigns, shows up without a manual reload.
   useEffect(() => {

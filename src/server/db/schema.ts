@@ -61,6 +61,17 @@ export const profileEditWindow = sqliteTable(
   (table) => [check("profile_edit_window_mode_check", sql`${table.mode} IN ('closed', 'all', 'batches')`)]
 );
 
+// 1b3. SWAP SETTING (the caretaker's "New swap requests" on/off switch on the Swap requests page)
+// One row per hostel. enabled = false: students of the hostel cannot send a NEW room swap request (requests already in
+// progress carry on). A hostel with no row is enabled.
+export const swapSetting = sqliteTable("swap_setting", {
+  hostelId: text("hostel_id")
+    .primaryKey()
+    .references(() => hostel.hostelId),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  updatedAt: text("updated_at").notNull(),
+});
+
 // 1c. SLOT SCHEDULE (the supervisor's "Slot schedule" section)
 // Which one-hour cleaning slots are open. A hostel with no row uses DEFAULT_SLOT_STARTS (src/lib/constants.ts).
 // The default applies to every day; a day row overrides it for that one date (an empty list = no cleaning that day).

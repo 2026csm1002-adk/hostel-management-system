@@ -40,7 +40,7 @@ Where the database is described and connected.
 - `staff_user`: staff_id PK, full_name, google_email UNIQUE, role (Caretaker/Supervisor/Warden), hostel_id FK nullable (null only for Supervisor).
 - `cleaning_booking`: booking_id PK, student_id FK, hostel_id FK, floor, room_no, booking_date, slot_start, seat (1 to 3), status; UNIQUE(hostel_id, floor, booking_date, slot_start, seat) which makes a 4th booking impossible.
 - `complaint`: complaint_id PK, student_id FK, category, description, status, created_at, resolved_at, reregistered_from (self FK).
-- `swap_request`: swap_id PK, student_id FK, reason, attachment_id FK, status, assigned_room, caretaker_id FK, warden_id FK, warden_comment, created_at.
+- `swap_request`: swap_id PK, student_id FK, reason, attachment_id FK, status, assigned_room (room number), assigned_wing, caretaker_id FK, warden_id FK, warden_comment, created_at.
 - `attachment`: attachment_id PK, storage_file_id, file_name, uploaded_at.
 - Allowed values (statuses, categories, courses) come from `src/lib/constants.ts` so the database and UI always agree.
 - Import constants with a relative path here (`../../lib/constants`): drizzle-kit does not understand the `@/` alias.

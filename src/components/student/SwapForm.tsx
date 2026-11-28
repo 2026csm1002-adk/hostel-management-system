@@ -8,7 +8,7 @@ import {
   SWAP_REASON_MIN_CHARS,
 } from "@/lib/constants";
 import { apiFetch, errorMessage } from "@/lib/api-client";
-import { reapplyMessage, swapStatusLabel } from "@/lib/swap-labels";
+import { SWAP_DISABLED_MESSAGE, reapplyMessage, swapStatusLabel } from "@/lib/swap-labels";
 import type { SwapDTO } from "@/types";
 
 // RoomAssigned is still open: the student has to accept or reject the new room first.
@@ -81,7 +81,10 @@ export function SwapForm({ onCreated, refreshKey = 0 }: { onCreated: () => void;
       remember(r.swaps);
     } catch (e) {
       setMessage({ ok: false, text: errorMessage(e) });
-      if (errorMessage(e).startsWith("Your last room swap request")) window.alert(errorMessage(e)); // the server's waiting-period rule
+      // the server's waiting-period rule, or the caretaker has switched new swap requests off
+      if (errorMessage(e).startsWith("Your last room swap request") || errorMessage(e) === SWAP_DISABLED_MESSAGE) {
+        window.alert(errorMessage(e));
+      }
     } finally {
       setBusy(false);
     }

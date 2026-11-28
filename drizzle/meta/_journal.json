@@ -50,6 +50,13 @@
       "when": 1795929535238,
       "tag": "0006_mobile_unique_edit_window",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796016000000,
+      "tag": "0007_swap_setting",
+      "breakpoints": true
     }
   ]
 }

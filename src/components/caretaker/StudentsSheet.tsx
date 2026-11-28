@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useApi } from "@/components/shared/useApi";
-import { errorMessage, sendJson } from "@/lib/api-client";
+import { apiFetch, errorMessage, sendJson } from "@/lib/api-client";
 import type { EditMode } from "@/lib/profile-edit";
 import type { StudentSheetDTO, StudentSheetRow } from "@/types/students-sheet";
 
@@ -95,6 +95,7 @@ function SheetRow({ row, wings, onSaved }: { row: StudentSheetRow; wings: string
   const [mobileNo, setMobileNo] = useState(row.mobileNo);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const changes = {
     ...(wing !== row.wing ? { wing } : {}),
@@ -121,6 +122,25 @@ function SheetRow({ row, wings, onSaved }: { row: StudentSheetRow; wings: string
     } catch (e) {
       setError(errorMessage(e));
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    const ok = window.confirm(
+      `Remove ${row.name} (${row.rollNo})?\n\n` +
+        "All of this student's complaints, room swap requests and cleaning bookings will be deleted, and their hostel details " +
+        "(hostel, wing, room, course, mobile number) will be cleared. The student will have to fill in all their hostel details again.\n\n" +
+        "This cannot be undone.",
+    );
+    if (!ok) return;
+    setBusy(true);
+    setRemoveError(null);
+    try {
+      await apiFetch(`/api/caretaker/students/${encodeURIComponent(row.studentId)}`, { method: "DELETE" });
+      onSaved();
+    } catch (e) {
+      setRemoveError(errorMessage(e));
       setBusy(false);
     }
   }
@@ -179,11 +199,17 @@ function SheetRow({ row, wings, onSaved }: { row: StudentSheetRow; wings: string
             {error && <span role="alert" className="mt-1 block max-w-[260px] text-xs text-brick">{error}</span>}
           </span>
         ) : (
-          <span className="flex items-center gap-2">
-            <span className="font-mono">{row.mobileNo || "—"}</span>
-            <button type="button" className="text-xs font-semibold text-teal underline" onClick={start}>
-              Edit
-            </button>
+          <span className="block">
+            <span className="flex items-center gap-2">
+              <span className="font-mono">{row.mobileNo || "—"}</span>
+              <button type="button" className="text-xs font-semibold text-teal underline" disabled={busy} onClick={start}>
+                Edit
+              </button>
+              <button type="button" className="text-xs font-semibold text-brick underline disabled:opacity-50" disabled={busy} onClick={remove}>
+                {busy ? "Removing…" : "Remove"}
+              </button>
+            </span>
+            {removeError && <span role="alert" className="mt-1 block max-w-[260px] text-xs text-brick">{removeError}</span>}
           </span>
         )}
       </td>

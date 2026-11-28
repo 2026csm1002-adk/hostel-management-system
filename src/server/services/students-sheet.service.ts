@@ -101,6 +101,21 @@ export const studentsSheetService = {
     return toRow({ ...found, wing, roomNo, mobileNo: input.mobileNo ?? found.mobileNo });
   },
 
+  /**
+   * The caretaker removes a student of THEIR hostel. Everything that belongs to the student is deleted: complaints,
+   * room-swap requests (with their attachments), cleaning bookings and the profile (hostel, wing, room, course, batch,
+   * mobile). The student can still sign in, but has no profile, so they must fill in all their hostel details again.
+   */
+  async remove(user: SessionUser, studentId: string): Promise<{ removed: string; swapRequests: number; complaints: number; cleaningBookings: number }> {
+    requireRole(user, ["Caretaker"]);
+    const hostelId = requireHostel(user);
+    const found = await studentRepo.findById(studentId);
+    // A student of another hostel looks the same as one that does not exist.
+    if (!found || found.hostelId !== hostelId) throw new NotFoundError("Student not found.");
+    const deleted = await studentRepo.removeWithDependents(found.studentId);
+    return { removed: found.studentId, ...deleted };
+  },
+
   /** Mobile number only (kept for older callers; the sheet now uses updateDetails). */
   async updateMobile(user: SessionUser, studentId: string, input: StudentMobileInput): Promise<StudentSheetRow> {
     requireRole(user, ["Caretaker"]);

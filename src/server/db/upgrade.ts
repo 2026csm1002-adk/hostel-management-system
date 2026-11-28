@@ -101,6 +101,13 @@ const PROFILE_EDIT_WINDOW_DDL = `CREATE TABLE \`profile_edit_window\` (
   CONSTRAINT "profile_edit_window_mode_check" CHECK("mode" IN ('closed', 'all', 'batches'))
 )`;
 
+const SWAP_SETTING_DDL = `CREATE TABLE \`swap_setting\` (
+  \`hostel_id\` text PRIMARY KEY NOT NULL,
+  \`enabled\` integer DEFAULT 1 NOT NULL,
+  \`updated_at\` text NOT NULL,
+  FOREIGN KEY (\`hostel_id\`) REFERENCES \`hostel\`(\`hostel_id\`) ON UPDATE no action ON DELETE no action
+)`;
+
 async function columnsOf(client: Client, table: string): Promise<string[]> {
   const res = await client.execute(`PRAGMA table_info(\`${table}\`)`);
   return (res.rows as unknown as Info[]).map((r) => String(r.name));
@@ -199,6 +206,12 @@ export async function upgradeDatabase(client: Client): Promise<UpgradeReport> {
     if ((await tableSql(client, "profile_edit_window")) === null) {
       await client.execute(PROFILE_EDIT_WINDOW_DDL);
       changed.push("profile_edit_window");
+    }
+
+    // The caretaker's "New swap requests" on/off switch (migration 0007). A new table, so there is nothing to copy.
+    if ((await tableSql(client, "swap_setting")) === null) {
+      await client.execute(SWAP_SETTING_DDL);
+      changed.push("swap_setting");
     }
 
     // Mobile numbers must be unique (migration 0006). Nothing is deleted: when two students share a number the

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { signIn } from "@/auth";
+import { Logo } from "@/components/layout/Logo";
 
 const domain = process.env.ALLOWED_EMAIL_DOMAIN?.trim();
 
@@ -34,7 +35,10 @@ export default async function LoginPage({
   const portal: Portal | null = as === "student" || as === "admin" ? as : null;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#F4F6F5] p-5">
+    <main className="relative flex min-h-screen items-center justify-center bg-[#F4F6F5] p-5">
+      <div className="absolute left-5 top-4">
+        <Logo height={56} />
+      </div>
       <div className="w-full max-w-[440px] rounded-[3px] border border-[#D7DEDA] bg-white px-7 py-8">
         <div className="text-center">
           <h1 className="text-xl font-semibold text-[#1B2430]">HMS: Hostel Management System</h1>
