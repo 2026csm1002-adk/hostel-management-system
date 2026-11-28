@@ -18,7 +18,7 @@ const PORTALS = {
   },
   admin: {
     title: "Admin",
-    description: "Caretaker, Cleaning Supervisor and Warden access",
+    description: "Administrator, Caretaker, Cleaning Supervisor and Warden access",
     redirectTo: "/", // the role (from the staff list) decides where they land
   },
 } as const;

@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { COURSES, HOSTELS } from "@/lib/constants";
+import { COURSES } from "@/lib/constants";
 import { apiFetch, errorMessage } from "@/lib/api-client";
+import type { Catalog } from "@/lib/hostel-catalog";
 import { wingsOf } from "@/lib/hostels";
 import { normalizeMobile } from "@/lib/mobile";
 import { floorFromRoom, floorLabel } from "@/lib/room";
 import type { StudentProfile } from "@/types";
+import { useHostels } from "@/components/shared/useHostels";
 import { useProfile } from "./useProfile";
 
 export type ProfileIdentity = {
@@ -36,18 +38,21 @@ function ReadOnly({ value, placeholder = "—" }: { value: string; placeholder?:
 
 export function ProfileForm({ identity }: { identity: ProfileIdentity }) {
   const { profile, loading, error, setProfile } = useProfile();
-  if (loading) return <p className="text-sm text-ink-soft">Loading your profile…</p>;
-  if (error) return <p className="text-sm text-brick">{error}</p>;
-  return <ProfileFields identity={identity} profile={profile} onSaved={setProfile} />;
+  const { catalog, error: hostelsError } = useHostels();
+  if (loading || (!catalog && !hostelsError)) return <p className="text-sm text-ink-soft">Loading your profile…</p>;
+  if (error || hostelsError || !catalog) return <p className="text-sm text-brick">{error ?? hostelsError}</p>;
+  return <ProfileFields identity={identity} profile={profile} catalog={catalog} onSaved={setProfile} />;
 }
 
 function ProfileFields({
   identity,
   profile,
+  catalog,
   onSaved,
 }: {
   identity: ProfileIdentity;
   profile: StudentProfile | null;
+  catalog: Catalog;
   onSaved: (p: StudentProfile) => void;
 }) {
   // The name comes from the Google account and cannot be edited. Only when Google has no name for the
@@ -70,14 +75,19 @@ function ProfileFields({
   // Roll no / batch are typed only when the email does not contain them (and never after the first save).
   const rollEditable = !profile && !identity.rollNo;
   const batchEditable = !profile && !identity.batch;
-  const wings = wingsOf(hostelId);
-  const floor = floorFromRoom(roomNo, hostelId);
+  // After the first save, hostel / wing / course / mobile can be changed only while the caretaker has opened editing for
+  // the student's batch (the server checks this too). The room can never be changed here: use a room swap request.
+  const locked = !!profile && !profile.canEditDetails;
+  const mobileLocked = locked && !!profile?.mobileNo; // an old profile without a number can always add it
+  const nothingToSave = locked && mobileLocked;
+  const wings = wingsOf(catalog, hostelId);
+  const floor = floorFromRoom(catalog, roomNo, hostelId);
 
   // Each hostel has its own wings. Changing hostel clears a wing that does not exist there,
   // and a hostel with a single wing (for example Chintpurni) is filled in automatically.
   function chooseHostel(id: string) {
     setHostelId(id);
-    const options = wingsOf(id);
+    const options = wingsOf(catalog, id);
     setWing((current) => (options.includes(current) ? current : options.length === 1 ? options[0] : ""));
   }
 
@@ -154,11 +164,11 @@ function ProfileFields({
           )}
         </Field>
         <Field label="Hostel">
-          <select className={inputClass} value={hostelId} onChange={(e) => chooseHostel(e.target.value)}>
+          <select className={inputClass} value={hostelId} disabled={locked} onChange={(e) => chooseHostel(e.target.value)}>
             <option value="">Select hostel</option>
             {(["Boys", "Girls"] as const).map((type) => (
               <optgroup key={type} label={`${type}' hostels`}>
-                {HOSTELS.filter((h) => h.type === type).map((h) => (
+                {catalog.filter((h) => h.type === type).map((h) => (
                   <option key={h.id} value={h.id}>
                     {h.name}
                   </option>
@@ -171,7 +181,7 @@ function ProfileFields({
           <select
             className={inputClass}
             value={wing}
-            disabled={!hostelId}
+            disabled={!hostelId || locked}
             onChange={(e) => setWing(e.target.value)}
           >
             <option value="">{hostelId ? "Select wing" : "Select hostel first"}</option>
@@ -183,18 +193,25 @@ function ProfileFields({
           </select>
         </Field>
         <Field label="Room number">
-          <input
-            className={inputClass}
-            value={roomNo}
-            placeholder={hostelId ? "e.g. 207" : "Select hostel first"}
-            onChange={(e) => setRoomNo(e.target.value)}
-          />
+          {profile ? (
+            <>
+              <ReadOnly value={roomNo} />
+              <p className="mt-1 text-[11.5px] text-ink-soft">To change your room, send a room swap request.</p>
+            </>
+          ) : (
+            <input
+              className={inputClass}
+              value={roomNo}
+              placeholder={hostelId ? "e.g. 207" : "Select hostel first"}
+              onChange={(e) => setRoomNo(e.target.value)}
+            />
+          )}
         </Field>
         <Field label="Floor (from room number)">
           <ReadOnly value={floor === null ? "" : floorLabel(floor)} placeholder="Enter a valid room number" />
         </Field>
         <Field label="Course">
-          <select className={inputClass} value={course} onChange={(e) => setCourse(e.target.value)}>
+          <select className={inputClass} value={course} disabled={locked} onChange={(e) => setCourse(e.target.value)}>
             <option value="">Select course</option>
             {COURSES.map((c) => (
               <option key={c} value={c}>
@@ -209,17 +226,25 @@ function ProfileFields({
             type="tel"
             inputMode="numeric"
             value={mobileNo}
+            disabled={mobileLocked}
             placeholder="10-digit mobile number"
             onChange={(e) => setMobileNo(e.target.value)}
           />
         </Field>
       </div>
 
+      {nothingToSave && (
+        <p className="mt-4 rounded-[3px] border border-amber/35 bg-amber-soft p-3 text-[13px] text-amber">
+          Editing is closed right now. To change your mobile number, wing, hostel or course, please meet your caretaker. They can also
+          open editing for your batch.
+        </p>
+      )}
+
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={save}
-          disabled={busy || missing.length > 0}
+          disabled={busy || missing.length > 0 || nothingToSave}
           className="rounded-[3px] bg-teal px-[18px] py-2.5 font-display text-[13.5px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {busy ? "Saving…" : "Save profile"}

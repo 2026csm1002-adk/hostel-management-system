@@ -35,12 +35,15 @@ await migrate(db, { migrationsFolder: path.resolve(process.cwd(), "drizzle") });
 
 // The ./drizzle migration may be older than the schema. These two columns are added when they are missing.
 async function ensureColumns(target: { all: typeof db.all; run: typeof db.run }) {
-  const ensure = async (table: string, column: string) => {
+  const ensure = async (table: string, column: string, type = "text") => {
     const cols = (await target.all(sql.raw(`PRAGMA table_info(${table})`))) as { name: string }[];
-    if (!cols.some((c) => c.name === column)) await target.run(sql.raw(`ALTER TABLE ${table} ADD COLUMN ${column} text`));
+    if (!cols.some((c) => c.name === column)) await target.run(sql.raw(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`));
   };
   await ensure("student", "mobile_no");
   await ensure("swap_request", "caretaker_comment");
+  await ensure("hostel", "wings");
+  await ensure("hostel", "rooms_start_at", "integer");
+  await ensure("hostel", "shared_slots", "integer");
 }
 await ensureColumns(db);
 

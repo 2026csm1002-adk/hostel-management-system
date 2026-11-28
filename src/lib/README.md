@@ -29,7 +29,7 @@ Small, general pieces with no database access, safe to import from both browser 
 - `ROLES`, `STAFF_ROLES`, `COURSES` (BTech, MTech, PhD, Other).
 - `ROLE_HOME`: the home screen of each role, used by `page.tsx` and `proxy.ts`.
 - `COMPLAINT_CATEGORIES` (8), `COMPLAINT_STATUSES`, `SWAP_STATUSES`.
-- `HOSTELS`: the 8 hostels with type Boys or Girls.
+- Hostels, wings, floors and room numbering are not here: they are in the `hostel` table (Admin page).
 - This is how the SRS requirement "rules must be configurable" is met.
 
 

@@ -26,10 +26,14 @@ export const COMPLAINT_MAX_CHARS = 2000;
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MB
 export const ALLOWED_ATTACHMENT_TYPES = ["application/pdf", "image/jpeg", "image/png"] as const;
 
-// One-hour slots: 9-1 and 2-4
-export const SLOT_STARTS = ["09:00", "10:00", "11:00", "12:00", "14:00", "15:00"] as const;
+// One-hour cleaning slots. ALL_SLOT_STARTS is every slot the supervisor can switch on (7-8 ... 5-6 PM, no 1-2 lunch hour and no 4-5).
+// DEFAULT_SLOT_STARTS is what is open on a day until the supervisor chooses otherwise (9-1 and 2-4, the slots the project started with).
+export const ALL_SLOT_STARTS = ["07:00", "08:00", "09:00", "10:00", "11:00", "12:00", "14:00", "15:00", "17:00"] as const;
+export const DEFAULT_SLOT_STARTS = ["09:00", "10:00", "11:00", "12:00", "14:00", "15:00"] as const;
+export const SLOT_PLAN_DAYS = 7; // the supervisor can plan tomorrow .. 7 days ahead
 
-export const ROLES = ["Student", "Caretaker", "Supervisor", "Warden"] as const;
+// "Admin" is not a staff_user row: admins are the emails listed in ADMIN_EMAILS (see src/lib/admin-emails.ts).
+export const ROLES = ["Student", "Caretaker", "Supervisor", "Warden", "Admin"] as const;
 export const STAFF_ROLES = ["Caretaker", "Supervisor", "Warden"] as const;
 export const COURSES = ["BTech", "MTech", "PhD", "Other"] as const;
 
@@ -58,19 +62,8 @@ export const SWAP_STATUSES = [
   "RoomDeclined", // the student rejected the assigned room (with a reason the warden and caretaker can read)
 ] as const;
 
-// Every hostel with its wings and how its rooms are numbered.
-//   roomsStartAt: 100 -> rooms start at 101 (101-199 is the ground floor)
-//   roomsStartAt: 1   -> rooms start at 001 (001-099 is the ground floor, 101-199 the 1st floor)
-// Used by the profile form (wing list), the profile validation and the floor calculation (src/lib/room.ts).
-export const HOSTELS = [
-  { id: "satluj", name: "Satluj", type: "Boys", wings: ["SE", "SW"], roomsStartAt: 100 },
-  { id: "beas", name: "Beas", type: "Boys", wings: ["BE", "BW"], roomsStartAt: 100 },
-  { id: "chenab", name: "Chenab", type: "Boys", wings: ["CE", "CW"], roomsStartAt: 100 },
-  { id: "brahmaputra", name: "Brahmaputra", type: "Boys", wings: ["BHN", "BHS"], roomsStartAt: 1 },
-  { id: "raavi", name: "Raavi", type: "Girls", wings: ["RE", "RC", "RW"], roomsStartAt: 1 },
-  { id: "chintpurni", name: "Chintpurni", type: "Girls", wings: ["CH"], roomsStartAt: 1 },
-  { id: "t6", name: "T6", type: "Girls", wings: ["C", "D", "E", "F", "G"], roomsStartAt: 100 },
-] as const;
+// Hostels, their wings, floors and room numbering are NOT listed here: they are rows of the `hostel` table,
+// edited on the Admin page and read through src/server/services/hostel-catalog.service.ts.
 
 // Where each role lands after login. Used by src/app/page.tsx and src/proxy.ts
 export const ROLE_HOME = {
@@ -78,8 +71,9 @@ export const ROLE_HOME = {
   Caretaker: "/caretaker/complaints",
   Supervisor: "/supervisor/board",
   Warden: "/warden/swaps",
+  Admin: "/admin/hostels",
 } as const;
 
-// Floor columns always shown on the supervisor board (0 = ground). A floor above this appears
+// Floors assumed for a wing that has no floor count saved. A floor above this appears on the supervisor board
 // automatically once a booking exists on it.
 export const DEFAULT_FLOOR_COUNT = 4;

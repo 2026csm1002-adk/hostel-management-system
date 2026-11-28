@@ -12,6 +12,10 @@ export default async function SupervisorLayout({ children }: { children: React.R
       title="Cleaning schedule"
       subtitle="Which rooms are booked, on which floor and in which slot, across all hostels."
       chipText="Supervisor · All hostels"
+      tabs={[
+        { href: "/supervisor/board", label: "Cleaning board" },
+        { href: "/supervisor/schedule", label: "Slot schedule" },
+      ]}
     >
       {children}
     </RoleLayout>

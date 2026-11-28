@@ -2,7 +2,6 @@ import {
   BOOKING_MAX_DAYS_AHEAD,
   BOOKING_MIN_DAYS_AHEAD,
   MAX_ROOMS_PER_SLOT,
-  SLOT_STARTS,
 } from "@/lib/constants";
 import {
   canCancelCleaning,
@@ -12,12 +11,14 @@ import {
   slotLabel,
 } from "@/lib/dates";
 import { slotGroupOf } from "@/lib/hostels";
+import { loadCatalog } from "@/server/services/hostel-catalog.service";
 import { floorFromRoom, floorLabel } from "@/lib/room";
 import type { BookingInput } from "@/lib/validators/cleaning.schema";
 import type { CleaningBookingRow } from "@/server/db/memory-store";
 import { ConflictError, NotFoundError, ValidationError } from "@/server/errors";
 import { cleaningBookingRepo } from "@/server/repositories/cleaning-booking.repo";
 import { profileService } from "@/server/services/profile.service";
+import { slotScheduleService } from "@/server/services/slot-schedule.service";
 import type {
   CleaningBookingDTO,
   SlotAvailability,
@@ -43,11 +44,11 @@ function assertBookable(date: string) {
 }
 
 /** The floor of the student's room. Only fails for an old profile whose room no longer fits its hostel. */
-function studentFloor(student: {
+async function studentFloor(student: {
   roomNo: string;
   hostelId: string;
-}): number {
-  const floor = floorFromRoom(student.roomNo, student.hostelId);
+}): Promise<number> {
+  const floor = floorFromRoom(await loadCatalog(), student.roomNo, student.hostelId);
 
   if (floor === null) {
     throw new ValidationError(
@@ -79,7 +80,7 @@ function toDTO(
 
 export const cleaningService = {
   /**
-   * The six slots of the student's own floor in their own wing (T6: all wings share), with how many
+   * The open slots (the supervisor's schedule for that day) of the student's own floor in their own wing (T6: all wings share), with how many
    * of the 3 seats are taken.
    */
   async getAvailability(
@@ -90,7 +91,7 @@ export const cleaningService = {
 
     assertBookable(date);
 
-    const floor = studentFloor(student);
+    const floor = await studentFloor(student);
 
     // A student may hold only one slot per day, so once they have one the other slots are closed to them.
     const dayBooked =
@@ -101,12 +102,14 @@ export const cleaningService = {
 
     const rows = await cleaningBookingRepo.listForDay(
       student.hostelId,
-      slotGroupOf(student.hostelId, student.wing),
+      slotGroupOf(await loadCatalog(), student.hostelId, student.wing),
       floor,
       date,
     );
 
-    return SLOT_STARTS.map((slotStart) => {
+    const open = await slotScheduleService.slotsFor(student.hostelId, date);
+
+    return open.map((slotStart) => {
       const inSlot = rows.filter(
         (r) => r.slotStart === slotStart,
       );
@@ -136,7 +139,12 @@ export const cleaningService = {
 
     assertBookable(input.date);
 
-    const floor = studentFloor(student);
+    const floor = await studentFloor(student);
+
+    // Only slots the supervisor has opened for that day can be booked.
+    if (!(await slotScheduleService.slotsFor(student.hostelId, input.date)).includes(input.slotStart)) {
+      throw new ValidationError(`${slotLabel(input.slotStart)} is not open for cleaning on ${formatDateLabel(input.date)}. Please pick another slot.`);
+    }
 
     const duplicate = await cleaningBookingRepo.findByRoomAndSlot(
       student.hostelId,
@@ -165,7 +173,7 @@ export const cleaningService = {
     const result = await cleaningBookingRepo.insertWithLowestFreeSeat({
       studentId: student.studentId,
       hostelId: student.hostelId,
-      slotGroup: slotGroupOf(student.hostelId, student.wing),
+      slotGroup: slotGroupOf(await loadCatalog(), student.hostelId, student.wing),
       wing: student.wing.trim().toUpperCase(),
       floor,
       roomNo: student.roomNo,

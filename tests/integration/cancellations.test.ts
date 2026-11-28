@@ -20,7 +20,7 @@ const STAFF = [
 ];
 const email = (n: number) => `2026csm10${String(n).padStart(2, "0")}@iitrpr.ac.in`;
 const profile = (n: number) => ({
-  fullName: `Student ${n}`, hostelId: "satluj", wing: "se", roomNo: "207", course: "MTech" as const, mobileNo: "9876543210",
+  fullName: `Student ${n}`, hostelId: "satluj", wing: "se", roomNo: "207", course: "MTech" as const, mobileNo: `98765${String(n).padStart(5, "0")}`,
 });
 const asUser = async (e: string): Promise<SessionUser> => ({ email: e, ...(await resolveRole(e)) });
 const DAY = 86_400_000;

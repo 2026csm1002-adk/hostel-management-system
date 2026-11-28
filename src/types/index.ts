@@ -39,6 +39,7 @@ export type StudentProfile = {
   course: Course;
   batch: string;
   mobileNo: string;
+  canEditDetails: boolean; // the caretaker has opened profile editing for this student
 };
 
 export type SlotAvailability = {

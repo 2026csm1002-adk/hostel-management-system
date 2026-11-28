@@ -12,7 +12,7 @@ import { ageSwaps, resetDb } from "../helpers";
 
 const profile = (n: number, room = "207") => ({
   fullName: `Student ${n}`, hostelId: "satluj", wing: "se", roomNo: room, course: "MTech" as const,
-  mobileNo: "9876543210",
+  mobileNo: `9876540${String(n).padStart(3, "0")}`, // every student has their own number (it is unique)
 });
 const email = (n: number) => `2026csm10${String(n).padStart(2, "0")}@iitrpr.ac.in`;
 const date = () => addDays(todayISO(), 2);
@@ -32,9 +32,12 @@ describe("Integration: student services (test database)", () => {
     expect(p.floor).toBe(0);
     expect(p.floorLabel).toBe("Ground floor");
     expect(p.wing).toBe("SE");
-    const again = await profileService.upsertProfile(email(1), { ...profile(1, "309"), rollNo: "HACKED0001" });
+    // roll no stays read-only; and the room can no longer be changed from the profile (only a room swap does that)
+    await expect(profileService.upsertProfile(email(1), { ...profile(1, "309"), rollNo: "HACKED0001" })).rejects.toThrow(/room swap/i);
+    const again = await profileService.upsertProfile(email(1), { ...profile(1, "105"), rollNo: "HACKED0001" });
     expect(again.studentId).toBe("2026CSM1001");
-    expect(again.floor).toBe(2);
+    expect(again.floor).toBe(0);
+    expect((await profileService.upsertProfile(email(3), profile(3, "309"))).floor).toBe(2);
     await expect(profileService.upsertProfile(email(2), profile(2, "45"))).rejects.toThrow();
   });
 
@@ -79,12 +82,14 @@ describe("Integration: student services (test database)", () => {
     expect(parsed.mobileNo).toBe("9876543210");
   });
 
-  it("profile form rules reject a wing or room that does not fit the hostel", () => {
+  // The hostel-dependent rules are checked in the service (the hostels, wings and floors are in the database).
+  it("saving a profile rejects a wing or room that does not fit the hostel, or an unknown hostel", async () => {
     const base = { ...profile(1), hostelId: "chintpurni", wing: "CH", roomNo: "012" };
-    expect(profileSchema.safeParse(base).success).toBe(true);
-    expect(profileSchema.safeParse({ ...base, wing: "SE" }).success).toBe(false);
-    expect(profileSchema.safeParse({ ...base, hostelId: "satluj", wing: "SE", roomNo: "012" }).success).toBe(false);
-    expect(profileSchema.safeParse({ ...base, hostelId: "nowhere" }).success).toBe(false);
+    await expect(profileService.upsertProfile(email(1), { ...base, wing: "SE" })).rejects.toThrow(/wing/i);
+    await expect(profileService.upsertProfile(email(1), { ...base, hostelId: "satluj", wing: "SE", roomNo: "012" })).rejects.toThrow(/room/i);
+    await expect(profileService.upsertProfile(email(1), { ...base, hostelId: "nowhere" })).rejects.toThrow(/hostel/i);
+    await expect(profileService.upsertProfile(email(1), { ...base, roomNo: "412" })).rejects.toThrow(/floors/i); // Chintpurni has 3 floors
+    expect((await profileService.upsertProfile(email(1), base)).hostelName).toBe("Chintpurni");
   });
 
   it("cleaning: a ground-floor room 012 in Chintpurni books on floor 0", async () => {

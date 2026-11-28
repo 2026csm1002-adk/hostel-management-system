@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COMPLAINT_CATEGORIES } from "@/lib/constants";
 import { wingsOf } from "@/lib/hostels";
+import { loadCatalog } from "@/server/services/hostel-catalog.service";
 import { complaintExportQuerySchema } from "@/lib/validators/caretaker-complaint.schema";
 import { db } from "@/server/db/client";
 import { complaint } from "@/server/db/schema";
@@ -36,7 +37,7 @@ async function asUser(e: string): Promise<SessionUser> {
 async function student(
   n: number,
   hostelId: string,
-  wing = wingsOf(hostelId)[0],
+  wing?: string,
   room = "207",
 ) {
   const studentId = `2026CSM10${String(n).padStart(2, "0")}`;
@@ -46,7 +47,7 @@ async function student(
     fullName: `Student ${n}`,
     googleEmail: email(n),
     hostelId,
-    wing,
+    wing: wing ?? wingsOf(await loadCatalog(), hostelId)[0],
     roomNo: room,
     course: "MTech",
     batch: "2026",

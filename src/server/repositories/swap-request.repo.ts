@@ -1,6 +1,7 @@
 import { CANCELLED_SWAP_KEEP_DAYS } from "@/lib/constants";
 import { db } from "@/server/db/client";
 import { attachment, student, swapRequest } from "@/server/db/schema";
+import { splitAssignedRoom } from "@/lib/assigned-room";
 import { and, desc, eq, inArray, isNotNull, lt, ne, or } from "drizzle-orm";
 
 export type SwapRequestRow = typeof swapRequest.$inferSelect;
@@ -70,24 +71,38 @@ export const swapRequestRepo = {
   /**
    * Student answers the assigned room. Written only while the request is still RoomAssigned, so an answer can
    * never overwrite a cancel (or the other way round) that happened a moment earlier.
+   * When the student ACCEPTS, the student's wing and room number are updated to the assigned room in the SAME
+   * transaction: either both happen or neither does, so a request is never "accepted" with the old room left behind.
    */
   async respondToRoom(
     swapId: string,
     studentId: string,
     patch: { status: "RoomAccepted" | "RoomDeclined"; roomRespondedAt: string; closedAt: string; roomResponseReason: string | null },
   ): Promise<SwapRequestRow | undefined> {
-    const [updated] = await db
-      .update(swapRequest)
-      .set(patch)
-      .where(
-        and(
-          eq(swapRequest.swapId, swapId),
-          eq(swapRequest.studentId, studentId),
-          eq(swapRequest.status, "RoomAssigned"),
-        ),
-      )
-      .returning();
-    return updated;
+    return db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(swapRequest)
+        .set(patch)
+        .where(
+          and(
+            eq(swapRequest.swapId, swapId),
+            eq(swapRequest.studentId, studentId),
+            eq(swapRequest.status, "RoomAssigned"),
+          ),
+        )
+        .returning();
+
+      if (updated && patch.status === "RoomAccepted") {
+        const room = splitAssignedRoom(updated.assignedRoom);
+        if (room) {
+          await tx
+            .update(student)
+            .set(room.wing ? { wing: room.wing, roomNo: room.roomNo } : { roomNo: room.roomNo })
+            .where(eq(student.studentId, studentId));
+        }
+      }
+      return updated;
+    });
   },
 
   /** Deletes swap requests cancelled more than CANCELLED_SWAP_KEEP_DAYS days ago, together with their attachment rows. */

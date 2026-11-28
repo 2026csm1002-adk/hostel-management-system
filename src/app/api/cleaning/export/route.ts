@@ -1,15 +1,11 @@
 import { z } from "zod";
-import { HOSTELS } from "@/lib/constants";
 import { requireUser, respondFile } from "@/server/api-helpers";
 import { supervisorService } from "@/server/services/supervisor.service";
 
 // Kept here so the shared cleaning.schema.ts is not touched.
 const exportQuerySchema = z.object({
   format: z.enum(["xlsx", "pdf"], { error: "Choose Excel or PDF" }),
-  hostelId: z
-    .string()
-    .refine((id) => HOSTELS.some((h) => h.id === id), "Choose a valid hostel")
-    .optional(),
+  hostelId: z.string().min(1, "Choose a valid hostel").optional(), // the service checks the hostel exists
   // the day selected on the board (YYYY-MM-DD); the service checks it is one of the board's days
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a valid day").optional(),
 });

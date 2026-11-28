@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { auth } from "@/auth";
 import { Navbar } from "@/components/layout/Navbar";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { SectionTabs } from "@/components/layout/SectionTabs";
@@ -22,7 +23,7 @@ type Props = {
 };
 
 /** The frame shared by the three staff areas: Navbar, page header with a role chip, optional tabs. */
-export function RoleLayout({
+export async function RoleLayout({
   email,
   roleLabel,
   accent,
@@ -33,10 +34,12 @@ export function RoleLayout({
   children,
 }: Props) {
   const a = ACCENTS[accent];
+  // Someone with two roles (Admin + Warden ...) gets a "Switch role" link.
+  const canSwitchRole = ((await auth())?.user?.roles?.length ?? 1) > 1;
 
   return (
     <>
-      <Navbar userEmail={email} roleLabel={roleLabel} tabColor={a.tab} />
+      <Navbar userEmail={email} roleLabel={roleLabel} tabColor={a.tab} canSwitchRole={canSwitchRole} />
       <main className="mx-auto max-w-[1140px] px-5 pb-20 pt-7">
         <PageHeader title={title} subtitle={subtitle}>
           <span

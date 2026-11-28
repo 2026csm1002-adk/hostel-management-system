@@ -14,7 +14,7 @@ export function errorMessage(e: unknown): string {
 }
 
 /** POST / PATCH a JSON body (or no body) and return the parsed answer. */
-export function sendJson<T>(url: string, body?: unknown, method: "POST" | "PATCH" = "POST"): Promise<T> {
+export function sendJson<T>(url: string, body?: unknown, method: "POST" | "PATCH" | "PUT" = "POST"): Promise<T> {
   return apiFetch<T>(url, {
     method,
     headers: { "Content-Type": "application/json" },

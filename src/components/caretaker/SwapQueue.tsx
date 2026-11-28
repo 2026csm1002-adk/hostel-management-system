@@ -7,6 +7,7 @@ import { Ticket, daysAgo } from "@/components/shared/Ticket";
 import { useApi } from "@/components/shared/useApi";
 import { errorMessage, sendJson } from "@/lib/api-client";
 import type { CaretakerSwapDTO } from "@/types/caretaker";
+import type { HostelDetailDTO } from "@/types/hostel-detail";
 
 const CARETAKER_CHANGED_EVENT = "caretaker:changed";
 const btn = "rounded-[3px] border border-line-strong bg-white px-3 py-1.5 text-xs font-semibold hover:border-ink disabled:opacity-50";
@@ -27,6 +28,9 @@ const NEEDS_ME = ["Pending", "Accepted", "AwaitingRoom", "Waiting"];
 
 export function SwapQueue() {
   const { data, error, loading, reload } = useApi<{ swaps: CaretakerSwapDTO[] }>("/api/swaps");
+  // The wings of this caretaker's hostel come from the hostel record (the same list Hostel detail shows).
+  const hostelData = useApi<{ detail: HostelDetailDTO }>("/api/caretaker/hostel-detail");
+  const hostelWings = hostelData.data?.detail.wings.map((w) => w.wing) ?? [];
   const [filter, setFilter] = useState("All");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -167,9 +171,11 @@ export function SwapQueue() {
                   {(s.status === "Accepted" || s.status === "AwaitingRoom" || s.status === "Waiting") && (
                     <AssignRoomForm
                       swapId={s.id}
+                      wings={hostelWings.length > 0 ? hostelWings : (s.hostelWings ?? [])}
+                      currentWing={s.wing ?? ""}
                       canMarkWaiting={s.status !== "Waiting"}
                       busy={busy}
-                      onAssign={(room) => act(s.id, "assign-room", { room })}
+                      onAssign={(wing, room) => act(s.id, "assign-room", { wing, room })}
                       onWaiting={(message) => sendMessage(s.id, "waiting", { message })}
                     />
                   )}

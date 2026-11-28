@@ -5,6 +5,8 @@ import {
   unique,
   check,
   foreignKey,
+  primaryKey,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
@@ -15,10 +17,72 @@ export const hostel = sqliteTable(
     hostelId: text("hostel_id").primaryKey(),
     name: text("name").notNull().unique(),
     type: text("type").notNull(), // CHECK(Boys, Girls)
+    // Set from the Admin page (or by db:seed / db:update for the original hostels).
+    wings: text("wings"), // JSON: [{"code":"SE","floors":4}, ...]  (floors = ground floor included)
+    roomsStartAt: integer("rooms_start_at"), // 100 -> rooms start at 101, 1 -> rooms start at 001 (empty = 101)
+    sharedSlots: integer("shared_slots", { mode: "boolean" }), // true -> all wings share one cleaning slot list (like T6)
   },
   (table) => [
     check("hostel_type_check", sql`${table.type} IN ('Boys', 'Girls')`),
   ]
+);
+
+// 1b. HOSTEL ROOM RANGE (the caretaker's "Hostel detail" section)
+// One row per wing and floor of a hostel. Only floors the caretaker filled in have a row.
+export const hostelRoomRange = sqliteTable(
+  "hostel_room_range",
+  {
+    hostelId: text("hostel_id")
+      .notNull()
+      .references(() => hostel.hostelId),
+    wing: text("wing").notNull(), // upper case: "SE"
+    floor: integer("floor").notNull(), // 0 = ground floor
+    roomStart: integer("room_start"), // first room number of this wing on this floor (empty = no limit)
+    roomEnd: integer("room_end"), // last room number
+    // Rooms students cannot choose, comma separated numbers: "205,211". Empty string = none.
+    notForStudents: text("not_for_students").notNull().default(""),
+  },
+  (table) => [primaryKey({ columns: [table.hostelId, table.wing, table.floor] })]
+);
+
+// 1b2. PROFILE EDIT WINDOW (the caretaker's "Allow profile editing" switch on the Students page)
+// One row per hostel. mode: "closed" (nobody can edit), "all" (every student of the hostel) or "batches"
+// (only the batches listed, comma separated: "2022,2023"). A hostel with no row is closed.
+export const profileEditWindow = sqliteTable(
+  "profile_edit_window",
+  {
+    hostelId: text("hostel_id")
+      .primaryKey()
+      .references(() => hostel.hostelId),
+    mode: text("mode").notNull().default("closed"),
+    batches: text("batches").notNull().default(""),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [check("profile_edit_window_mode_check", sql`${table.mode} IN ('closed', 'all', 'batches')`)]
+);
+
+// 1c. SLOT SCHEDULE (the supervisor's "Slot schedule" section)
+// Which one-hour cleaning slots are open. A hostel with no row uses DEFAULT_SLOT_STARTS (src/lib/constants.ts).
+// The default applies to every day; a day row overrides it for that one date (an empty list = no cleaning that day).
+export const slotScheduleDefault = sqliteTable("slot_schedule_default", {
+  hostelId: text("hostel_id")
+    .primaryKey()
+    .references(() => hostel.hostelId),
+  slots: text("slots").notNull(), // JSON: ["09:00","10:00", ...]
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const slotScheduleDay = sqliteTable(
+  "slot_schedule_day",
+  {
+    hostelId: text("hostel_id")
+      .notNull()
+      .references(() => hostel.hostelId),
+    slotDate: text("slot_date").notNull(), // YYYY-MM-DD
+    slots: text("slots").notNull(), // JSON, same format
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.hostelId, table.slotDate] })]
 );
 
 // 2. STAFF USER
@@ -53,9 +117,11 @@ export const student = sqliteTable(
     roomNo: text("room_no").notNull(),
     course: text("course").notNull(), // BTech, MTech, PhD, Other
     batch: text("batch").notNull(),
-    mobileNo: text("mobile_no"), // [NEW from ER Diagram]
+    mobileNo: text("mobile_no"), // 10 digits. UNIQUE: no two students can have the same number (empty = not saved yet)
   },
   (table) => [
+    // SQLite allows many NULLs in a unique index, so old profiles without a number do not clash.
+    uniqueIndex("student_mobile_no_unique").on(table.mobileNo),
     check(
       "student_course_check",
       sql`${table.course} IN ('BTech', 'MTech', 'PhD', 'Other')`

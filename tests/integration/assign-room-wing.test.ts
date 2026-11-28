@@ -1,0 +1,88 @@
+// Caretaker > Swap requests > Assign room: the caretaker types the new WING and the new ROOM NUMBER.
+import { beforeEach, describe, expect, it } from "vitest";
+import { assignRoomSchema } from "@/lib/validators/caretaker-swap.schema";
+import { resolveRole } from "@/server/services/auth.service";
+import { caretakerSwapService } from "@/server/services/caretaker-swap.service";
+import { hostelDetailService } from "@/server/services/hostel-detail.service";
+import { profileService } from "@/server/services/profile.service";
+import { swapService } from "@/server/services/swap.service";
+import type { SessionUser } from "@/types";
+import { resetDb } from "../helpers";
+
+const STAFF = [
+  { name: "C1", email: "c1@iitrpr.ac.in", role: "Caretaker" as const, hostel: "satluj" },
+  { name: "W1", email: "w1@iitrpr.ac.in", role: "Warden" as const, hostel: "satluj" },
+];
+const email = "2026csm1001@iitrpr.ac.in";
+const asUser = async (e: string): Promise<SessionUser> => ({ email: e, ...(await resolveRole(e)) });
+const row = (wing: string, floor: number, roomStart = "", roomEnd = "", notForStudents = "") => ({ wing, floor, roomStart, roomEnd, notForStudents });
+
+/** A student of Satluj / SE / room 207 whose request the warden has accepted: the caretaker is about to assign a room. */
+async function accepted() {
+  await profileService.upsertProfile(email, { fullName: "S", hostelId: "satluj", wing: "se", roomNo: "207", course: "MTech", mobileNo: "9876540001" });
+  const s = await swapService.submit(email, { reason: "Need a quieter room" });
+  const caretaker = await asUser("c1@iitrpr.ac.in");
+  await caretakerSwapService.forward(caretaker, s.id, {});
+  await swapService.decide(await asUser("w1@iitrpr.ac.in"), s.id, { decision: "Accept" });
+  return { id: s.id, caretaker };
+}
+const statusOf = async (caretaker: SessionUser, id: string) => (await caretakerSwapService.list(caretaker)).find((x) => x.id === id)!;
+
+beforeEach(() => resetDb(STAFF));
+
+describe("Assign room: the wing", () => {
+  it("the wing can be typed in any case, with spaces; it is stored in upper case", async () => {
+    expect(assignRoomSchema.parse({ wing: " sw ", room: "214" }).wing).toBe("SW");
+    const { id, caretaker } = await accepted();
+    const done = await caretakerSwapService.assignRoom(caretaker, id, { wing: " sw ", room: "214" });
+    expect(done).toMatchObject({ status: "RoomAssigned", assignedRoom: "SW-214" });
+  });
+
+  it("a wing that is not in the hostel is refused and names the wings; nothing is saved", async () => {
+    const { id, caretaker } = await accepted();
+    await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "zz", room: "214" })).rejects.toThrow(/Satluj: SE, SW/);
+    expect(await statusOf(caretaker, id)).toMatchObject({ status: "Accepted", assignedRoom: null });
+    expect((await statusOf(caretaker, id)).hostelWings).toEqual(["SE", "SW"]); // what the screen shows as the allowed values
+  });
+
+  it("without a wing the student's current wing is kept (old callers)", async () => {
+    const { id, caretaker } = await accepted();
+    expect(await caretakerSwapService.assignRoom(caretaker, id, { room: "214" })).toMatchObject({ assignedRoom: "SE-214" });
+  });
+});
+
+describe("Assign room: the room number is checked against Hostel detail", () => {
+  it("outside the wing's range is refused, inside is accepted", async () => {
+    const caretaker = await asUser("c1@iitrpr.ac.in");
+    await hostelDetailService.save(caretaker, { floors: [row("SW", 1, "201", "230")] });
+    const { id } = await accepted();
+    await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "sw", room: "250" })).rejects.toThrow(/201 to 230/);
+    await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "sw", room: "215" })).resolves.toMatchObject({ assignedRoom: "SW-215" });
+  });
+
+  it("a room marked 'not for students' is refused, but not in the other wing", async () => {
+    const caretaker = await asUser("c1@iitrpr.ac.in");
+    await hostelDetailService.save(caretaker, { floors: [row("SW", 1, "", "", "205, 211")] });
+    const { id } = await accepted();
+    await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "SW", room: "211" })).rejects.toThrow(/not available for students/);
+    await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "SE", room: "211" })).resolves.toMatchObject({ assignedRoom: "SE-211" });
+  });
+});
+
+describe("Assign room: the student's profile follows when the student accepts", () => {
+  it("accepting updates wing and room; the profile is unchanged before that", async () => {
+    const { id, caretaker } = await accepted();
+    await caretakerSwapService.assignRoom(caretaker, id, { wing: "sw", room: "214" });
+    expect(await profileService.getProfile(email)).toMatchObject({ wing: "SE", roomNo: "207" }); // still the old room
+
+    await swapService.respondToRoom(email, id, { decision: "Accept" });
+    expect(await profileService.getProfile(email)).toMatchObject({ wing: "SW", roomNo: "214", floor: 1 });
+  });
+
+  it("rejecting the room leaves the profile as it was", async () => {
+    const { id, caretaker } = await accepted();
+    await caretakerSwapService.assignRoom(caretaker, id, { wing: "sw", room: "214" });
+    await swapService.respondToRoom(email, id, { decision: "Reject", reason: "It is next to the generator" });
+    expect(await profileService.getProfile(email)).toMatchObject({ wing: "SE", roomNo: "207" });
+  });
+});

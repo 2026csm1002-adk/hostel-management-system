@@ -11,6 +11,7 @@
 // Relative imports on purpose: scripts run with tsx outside Next.js.
 import type { Client } from "@libsql/client";
 import { COMPLAINT_STATUSES, SWAP_STATUSES } from "../../lib/constants";
+import { originalHostelRows } from "./original-hostels";
 
 type Info = { name: string };
 
@@ -62,6 +63,42 @@ const swapDdl = (name: string) => `CREATE TABLE \`${name}\` (
   FOREIGN KEY (\`caretaker_id\`) REFERENCES \`staff_user\`(\`staff_id\`) ON UPDATE no action ON DELETE no action,
   FOREIGN KEY (\`warden_id\`) REFERENCES \`staff_user\`(\`staff_id\`) ON UPDATE no action ON DELETE no action,
   CONSTRAINT "swap_status_check" CHECK("status" IN (${quoted(SWAP_STATUSES)}))
+)`;
+
+const HOSTEL_ROOM_RANGE_DDL = `CREATE TABLE \`hostel_room_range\` (
+  \`hostel_id\` text NOT NULL,
+  \`wing\` text NOT NULL,
+  \`floor\` integer NOT NULL,
+  \`room_start\` integer,
+  \`room_end\` integer,
+  \`not_for_students\` text DEFAULT '' NOT NULL,
+  PRIMARY KEY(\`hostel_id\`, \`wing\`, \`floor\`),
+  FOREIGN KEY (\`hostel_id\`) REFERENCES \`hostel\`(\`hostel_id\`) ON UPDATE no action ON DELETE no action
+)`;
+
+const SLOT_SCHEDULE_DEFAULT_DDL = `CREATE TABLE \`slot_schedule_default\` (
+  \`hostel_id\` text PRIMARY KEY NOT NULL,
+  \`slots\` text NOT NULL,
+  \`updated_at\` text NOT NULL,
+  FOREIGN KEY (\`hostel_id\`) REFERENCES \`hostel\`(\`hostel_id\`) ON UPDATE no action ON DELETE no action
+)`;
+
+const SLOT_SCHEDULE_DAY_DDL = `CREATE TABLE \`slot_schedule_day\` (
+  \`hostel_id\` text NOT NULL,
+  \`slot_date\` text NOT NULL,
+  \`slots\` text NOT NULL,
+  \`updated_at\` text NOT NULL,
+  PRIMARY KEY(\`hostel_id\`, \`slot_date\`),
+  FOREIGN KEY (\`hostel_id\`) REFERENCES \`hostel\`(\`hostel_id\`) ON UPDATE no action ON DELETE no action
+)`;
+
+const PROFILE_EDIT_WINDOW_DDL = `CREATE TABLE \`profile_edit_window\` (
+  \`hostel_id\` text PRIMARY KEY NOT NULL,
+  \`mode\` text DEFAULT 'closed' NOT NULL,
+  \`batches\` text DEFAULT '' NOT NULL,
+  \`updated_at\` text NOT NULL,
+  FOREIGN KEY (\`hostel_id\`) REFERENCES \`hostel\`(\`hostel_id\`) ON UPDATE no action ON DELETE no action,
+  CONSTRAINT "profile_edit_window_mode_check" CHECK("mode" IN ('closed', 'all', 'batches'))
 )`;
 
 async function columnsOf(client: Client, table: string): Promise<string[]> {
@@ -133,6 +170,61 @@ export async function upgradeDatabase(client: Client): Promise<UpgradeReport> {
     if (!(await columnsOf(client, "student")).includes("mobile_no")) {
       await client.execute("ALTER TABLE `student` ADD `mobile_no` text");
       changed.push("student.mobile_no");
+    }
+
+    // hostel.wings / rooms_start_at / shared_slots: added for the Admin page (all nullable, no data to copy).
+    const hostelColumns = await columnsOf(client, "hostel");
+    for (const [column, type] of [["wings", "text"], ["rooms_start_at", "integer"], ["shared_slots", "integer"]] as const) {
+      if (!hostelColumns.includes(column)) {
+        await client.execute(`ALTER TABLE \`hostel\` ADD \`${column}\` ${type}`);
+        changed.push(`hostel.${column}`);
+      }
+    }
+
+    // The caretaker's room ranges (migration 0004). A new table, so there is nothing to copy.
+    if ((await tableSql(client, "hostel_room_range")) === null) {
+      await client.execute(HOSTEL_ROOM_RANGE_DDL);
+      changed.push("hostel_room_range");
+    }
+
+    // The supervisor's slot schedule (migration 0005). New tables, so there is nothing to copy.
+    for (const [table, ddl] of [["slot_schedule_default", SLOT_SCHEDULE_DEFAULT_DDL], ["slot_schedule_day", SLOT_SCHEDULE_DAY_DDL]] as const) {
+      if ((await tableSql(client, table)) === null) {
+        await client.execute(ddl);
+        changed.push(table);
+      }
+    }
+
+    // The caretaker's "Allow profile editing" switch (migration 0006). A new table, so there is nothing to copy.
+    if ((await tableSql(client, "profile_edit_window")) === null) {
+      await client.execute(PROFILE_EDIT_WINDOW_DDL);
+      changed.push("profile_edit_window");
+    }
+
+    // Mobile numbers must be unique (migration 0006). Nothing is deleted: when two students share a number the
+    // update stops here and says which, so the numbers can be corrected first.
+    const hasUnique = (await client.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'student_mobile_no_unique'")).rows.length > 0;
+    if (!hasUnique) {
+      const dupes = await client.execute(
+        "SELECT mobile_no, group_concat(student_id) AS students FROM student WHERE mobile_no IS NOT NULL GROUP BY mobile_no HAVING count(*) > 1",
+      );
+      if (dupes.rows.length > 0) {
+        const list = dupes.rows.map((r) => `${String(r.mobile_no)} (${String(r.students)})`).join("; ");
+        throw new Error(`These mobile numbers are used by more than one student: ${list}. Correct them, then run the update again.`);
+      }
+      await client.execute("CREATE UNIQUE INDEX `student_mobile_no_unique` ON `student` (`mobile_no`)");
+      changed.push("student.mobile_no unique");
+    }
+
+    // The original hostels: write their wings, floors and numbering into the database (only the values still empty).
+    for (const h of originalHostelRows()) {
+      const res = await client.execute({
+        sql:
+          "UPDATE `hostel` SET `wings` = COALESCE(`wings`, ?), `rooms_start_at` = COALESCE(`rooms_start_at`, ?), `shared_slots` = COALESCE(`shared_slots`, ?) " +
+          "WHERE `hostel_id` = ? AND (`wings` IS NULL OR `rooms_start_at` IS NULL OR `shared_slots` IS NULL)",
+        args: [h.wings, h.roomsStartAt, h.sharedSlots ? 1 : 0, h.hostelId],
+      });
+      if (res.rowsAffected > 0 && !changed.includes("hostel.wings")) changed.push("hostel.wings");
     }
 
     if (await needsRebuild(client, "complaint", COMPLAINT_COLUMNS, COMPLAINT_STATUSES)) {

@@ -25,7 +25,7 @@ async function book(o: Opts) {
   const studentId = `2026CSM${1000 + n}`;
   await studentRepo.upsert({
     studentId, fullName: `Student ${n}`, googleEmail: `${studentId.toLowerCase()}@iitrpr.ac.in`,
-    hostelId: o.hostelId, wing: o.wing, roomNo: o.room, course: "MTech", batch: "2026", mobileNo: "9876543210",
+    hostelId: o.hostelId, wing: o.wing, roomNo: o.room, course: "MTech", batch: "2026", mobileNo: `9876540${String(n).padStart(3, "0")}`, // mobile numbers are unique
   } as never);
   const slotStart = o.slot ?? "09:00";
   const taken = await db

@@ -3,7 +3,7 @@ import { db } from "@/server/db/client";
 import { staffUser } from "@/server/db/schema";
 import { ForbiddenError } from "@/server/errors";
 import { studentRepo } from "@/server/repositories/student.repo";
-import { requireHostel, requireRole, resolveRole } from "@/server/services/auth.service";
+import { requireHostel, requireRole, resolveRole, resolveRoleAs, resolveRoles } from "@/server/services/auth.service";
 import { resetDb } from "../helpers";
 
 // The staff list is the staff_user table: a staff email gets its role, anyone else is a Student.
@@ -74,5 +74,23 @@ describe("Integration: role lookup and guards (staff from the database)", () => 
   it("requireHostel refuses staff without a hostel", () => {
     expect(requireHostel({ hostelId: "beas" })).toBe("beas");
     expect(() => requireHostel({ hostelId: null })).toThrow(ForbiddenError);
+  });
+
+  it("an Admin whose email is also a Warden has two roles (asked at login); each role resolves on its own", async () => {
+    process.env.ADMIN_EMAILS = "ward@iitrpr.ac.in, boss@iitrpr.ac.in";
+    try {
+      expect(await resolveRoles("WARD@iitrpr.ac.in")).toEqual(["Admin", "Warden"]);
+      expect(await resolveRoles("boss@iitrpr.ac.in")).toEqual(["Admin"]); // admin only: no question
+      expect(await resolveRoles("care@iitrpr.ac.in")).toEqual(["Caretaker"]);
+      expect(await resolveRoles("someone@iitrpr.ac.in")).toEqual(["Student"]);
+
+      expect(await resolveRoleAs("ward@iitrpr.ac.in", "Warden")).toMatchObject({ role: "Warden", hostelId: "beas" });
+      expect(await resolveRoleAs("ward@iitrpr.ac.in", "Admin")).toEqual({ role: "Admin", userId: null, hostelId: null });
+      // a role the email does not have is refused
+      expect(await resolveRoleAs("ward@iitrpr.ac.in", "Caretaker")).toBeNull();
+      expect(await resolveRoleAs("care@iitrpr.ac.in", "Admin")).toBeNull();
+    } finally {
+      delete process.env.ADMIN_EMAILS;
+    }
   });
 });

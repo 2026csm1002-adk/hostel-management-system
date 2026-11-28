@@ -1,10 +1,10 @@
 import { RoleLayout } from "@/components/layout/RoleLayout";
-import { HOSTELS } from "@/lib/constants";
+import { hostelRepo } from "@/server/repositories/hostel.repo";
 import { requirePageRole } from "@/server/page-guards";
 
 export default async function WardenLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePageRole("Warden");
-  const hostel = HOSTELS.find((h) => h.id === user.hostelId)?.name ?? "No hostel assigned";
+  const hostel = (user.hostelId && (await hostelRepo.findById(user.hostelId))?.name) || "No hostel assigned";
 
   return (
     <RoleLayout

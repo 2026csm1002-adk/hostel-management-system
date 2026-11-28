@@ -39,7 +39,19 @@ describe("Database update (npm run db:update)", () => {
   it("adds the new columns and statuses, keeps every row, and matches a database built from the migrations", async () => {
     const old = await oldDatabase();
     const report = await upgradeDatabase(old);
-    expect(report.changed.sort()).toEqual(["complaint", "student.mobile_no", "swap_request"]);
+    expect(report.changed.sort()).toEqual([
+      "complaint",
+      "hostel.rooms_start_at",
+      "hostel.shared_slots",
+      "hostel.wings",
+      "hostel_room_range",
+      "profile_edit_window",
+      "slot_schedule_day",
+      "slot_schedule_default",
+      "student.mobile_no",
+      "student.mobile_no unique",
+      "swap_request",
+    ]);
 
     // data kept
     expect((await old.execute("SELECT status, reregistered_from FROM complaint ORDER BY complaint_id")).rows.map((r) => [r.status, r.reregistered_from]))
@@ -57,6 +69,15 @@ describe("Database update (npm run db:update)", () => {
     // same columns as a database built from ./drizzle (so schema.ts, the migration and the upgrade cannot drift apart)
     const { client: fresh } = await createTestDatabase();
     for (const t of ["complaint", "swap_request", "student"]) expect(await columns(old, t)).toEqual(await columns(fresh, t));
+  });
+
+  it("stops without deleting anything when two students already share a mobile number", async () => {
+    const old = await oldDatabase();
+    await old.execute("ALTER TABLE student ADD mobile_no text");
+    await old.execute("INSERT INTO student VALUES ('s2', 'Other', 'o@x.in', 'satluj', 'SE', '102', 'MTech', '2026', '9876543210')");
+    await old.execute("UPDATE student SET mobile_no = '9876543210' WHERE student_id = 's1'");
+    await expect(upgradeDatabase(old)).rejects.toThrow(/more than one student: 9876543210/);
+    expect(Number((await old.execute("SELECT count(*) AS n FROM student")).rows[0].n)).toBe(2); // nothing was deleted
   });
 
   it("can be run again: the second run changes nothing", async () => {

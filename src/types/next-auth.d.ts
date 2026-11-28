@@ -6,6 +6,8 @@ declare module "next-auth" {
   interface Session {
     user: {
       role: Role;
+      roles: Role[];           // every role this email can sign in as (more than one: Admin + Warden)
+      rolePending: boolean;    // true while a person with several roles has not chosen yet
       userId: string | null;   // staff_id or student_id; null = student with no profile yet
       hostelId: string | null; // null for the Supervisor and for a student with no profile yet
     } & DefaultSession["user"];
@@ -15,6 +17,7 @@ declare module "next-auth" {
 declare module "next-auth/jwt" {
   interface JWT {
     role?: Role;
+    roles?: Role[];
     userId?: string | null;
     hostelId?: string | null;
   }

@@ -21,4 +21,5 @@ export type CaretakerSwapDTO = StaffSwapDTO & {
   mobileNo: string; // "" when not saved
   attachmentUrl: string | null; // Google Drive link of the student's document (null: no document, or a dev file)
   caretakerComment: string | null; // the note this caretaker sent with the request to the warden
+  hostelWings: string[]; // the wings of the student's hostel (shown as the allowed values of "Assign room")
 };

@@ -13,6 +13,7 @@ const AREAS: [prefix: string, role: Role][] = [
   ["/caretaker", "Caretaker"],
   ["/supervisor", "Supervisor"],
   ["/warden", "Warden"],
+  ["/admin", "Admin"],
 ];
 
 function areaRole(pathname: string): Role | null {
@@ -38,6 +39,13 @@ export default auth((req) => {
 
   // Already signed in: no need for the login screen
   if (pathname === "/login") return NextResponse.redirect(new URL("/", req.nextUrl));
+
+  // Two roles (Admin + Warden ...) and no choice made yet: nothing but the choice page, until they choose.
+  if (req.auth?.user?.rolePending && pathname !== "/choose-role") {
+    return isApi
+      ? NextResponse.json({ error: "Choose how you want to continue first." }, { status: 403 })
+      : NextResponse.redirect(new URL("/choose-role", req.nextUrl));
+  }
 
   if (!isApi) {
     const role = req.auth?.user?.role ?? "Student";

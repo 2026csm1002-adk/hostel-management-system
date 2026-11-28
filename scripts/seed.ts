@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { db } from "../src/server/db/client";
 import { hostel, staffUser } from "../src/server/db/schema";
-import { HOSTELS } from "../src/lib/constants";
+import { originalHostelRows } from "../src/server/db/original-hostels";
 
 type SeedStaff = {
   name: string;
@@ -14,9 +14,9 @@ type SeedStaff = {
 async function main() {
   await db
     .insert(hostel)
-    .values(HOSTELS.map((h) => ({ hostelId: h.id, name: h.name, type: h.type })))
+    .values(originalHostelRows()) // name, type, wings with floors, numbering, shared slots
     .onConflictDoNothing();
-  console.log(`Hostels ready (${HOSTELS.length}).`);
+  console.log(`Hostels ready (${originalHostelRows().length}).`);
 
   const file = "scripts/seed-staff.json"; // git-ignored: real emails stay out of Git
   if (!existsSync(file)) {

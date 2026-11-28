@@ -1,20 +1,30 @@
 "use client";
 
+import Link from "next/link";
 import { signOut } from "next-auth/react";
 
 type NavbarProps = {
   userEmail: string;
   roleLabel: string; // e.g. "Student"
   tabColor: string;  // colour of the line under the role tab
+  canSwitchRole?: boolean; // the email has two roles: show a link to choose again
 };
 
-export function Navbar({ userEmail, roleLabel, tabColor }: NavbarProps) {
+export function Navbar({ userEmail, roleLabel, tabColor, canSwitchRole }: NavbarProps) {
   return (
     <header className="sticky top-0 z-20 bg-ink text-white">
       <div className="mx-auto max-w-[1140px] px-5 pt-3.5">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pb-3">
           <h1 className="text-lg font-semibold">Hostel Management System</h1>
           <span className="text-[12.5px] text-[#B9C2CC]">{userEmail}</span>
+          {canSwitchRole && (
+            <Link
+              href="/choose-role"
+              className="whitespace-nowrap rounded-[3px] border border-white/35 px-3 py-[7px] text-[12.5px] font-semibold text-[#E8ECEE] hover:border-white"
+            >
+              Switch role
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => signOut({ redirectTo: "/login" })}

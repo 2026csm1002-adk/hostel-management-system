@@ -1,4 +1,9 @@
+import type { Catalog } from "@/lib/hostel-catalog";
+import { studentRoomError } from "@/lib/hostel-detail";
+import { wingError, wingsOf } from "@/lib/hostels";
 import { roomError } from "@/lib/room";
+import { loadCatalog } from "@/server/services/hostel-catalog.service";
+import { hostelDetailRepo } from "@/server/repositories/hostel-detail.repo";
 import type {
   AssignRoomInput,
   ForwardInput,
@@ -35,10 +40,11 @@ import type { CaretakerSwapDTO } from "@/types/caretaker";
 //              Any open status -> Cancelled (the student, until the request is rejected or the room is accepted)
 // A caretaker only ever works on the requests of their own hostel, every wing of it.
 
-async function toDTO({
-  swap,
-  student,
-}: SwapWithStudent): Promise<CaretakerSwapDTO> {
+async function toDTO(
+  { swap, student }: SwapWithStudent,
+  knownCatalog?: Catalog,
+): Promise<CaretakerSwapDTO> {
+  const catalog = knownCatalog ?? (await loadCatalog());
   const attachment = swap.attachmentId
     ? await attachmentRepo.findById(swap.attachmentId)
     : undefined;
@@ -66,6 +72,7 @@ async function toDTO({
     batch: student.batch,
     course: student.course as StaffSwapDTO["course"],
     mobileNo: (await mobileRepo.get(student.studentId)) ?? "",
+    hostelWings: wingsOf(catalog, student.hostelId),
   };
 }
 
@@ -105,7 +112,8 @@ export const caretakerSwapService = {
       requireHostel(user),
     );
 
-    return Promise.all(rows.map(toDTO));
+    const catalog = await loadCatalog(); // once for the whole list, not once per request
+    return Promise.all(rows.map((r) => toDTO(r, catalog)));
   },
 
   /**
@@ -230,8 +238,18 @@ export const caretakerSwapService = {
 
     mustBe(swap.status, ["Accepted", "AwaitingRoom", "Waiting"], "given a room");
 
-    // The new room must be a room that exists in this hostel's numbering (for example 001 or 105).
-    const problem = roomError(student.hostelId, input.room);
+    // The caretaker picks the wing and types the room number. The student's hostel is always the hostel of the
+    // request: a swap moves the student inside their own hostel.
+    const catalog = await loadCatalog();
+    const wing = (input.wing ?? student.wing).trim().toUpperCase();
+    const room = input.room.trim();
+
+    // The wing must exist in this hostel, the room must fit the hostel's numbering and the wing's floors,
+    // and it must be inside the room range the caretaker set under "Hostel detail" (and not be kept back from students).
+    const problem =
+      wingError(catalog, student.hostelId, wing) ??
+      roomError(catalog, student.hostelId, room, wing) ??
+      studentRoomError(await hostelDetailRepo.list(student.hostelId), catalog, student.hostelId, wing, room);
 
     if (problem) {
       throw new ValidationError(problem);
@@ -239,7 +257,8 @@ export const caretakerSwapService = {
 
     // The request is closed now: every message on it is wiped (the room and status stay).
     const updated = await swapRequestRepo.update(swapId, {
-      assignedRoom: input.room,
+      // stored as "SE-294". When the student accepts, their wing and room number are updated from it.
+      assignedRoom: `${wing}-${room}`,
       status: "RoomAssigned",
       wardenComment: null,
       caretakerComment: null,

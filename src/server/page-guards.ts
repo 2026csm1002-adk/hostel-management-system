@@ -8,6 +8,7 @@ export async function requirePageRole(role: Role) {
   const session = await auth();
   const user = session?.user;
   if (!user?.email) redirect("/login");
+  if (user.rolePending) redirect("/choose-role");
   if (user.role !== role) redirect(ROLE_HOME[user.role]);
   return user;
 }

@@ -1,4 +1,4 @@
-import { HOSTELS } from "@/lib/constants";
+import { hostelRepo } from "@/server/repositories/hostel.repo";
 import { daysBetween, isoDateInZone, todayISO } from "@/lib/dates";
 import { ConflictError, NotFoundError } from "@/server/errors";
 import { caretakerComplaintRepo, type ComplaintWithStudent } from "@/server/repositories/caretaker-complaint.repo";
@@ -99,7 +99,7 @@ export const caretakerComplaintService = {
     const everyone = await Promise.all(visible.map(toStaffDTO));
     const rows = everyone.filter((r) => (scope === "new" ? r.status === "Open" : r.status !== "Resolved" && r.status !== "Cancelled"));
     const filename = `${scope}-complaints-${hostelId}${category ? `-${category.toLowerCase()}` : ""}-${todayISO()}.${format}`;
-    const hostelName = HOSTELS.find((h) => h.id === hostelId)?.name ?? hostelId;
+    const hostelName = (await hostelRepo.findById(hostelId))?.name ?? hostelId;
     const opts = { showStatus: scope === "all", categories: category ? [category] : undefined };
     if (format === "xlsx") return complaintExportService.xlsx(rows, filename, opts);
     if (format === "csv") return complaintExportService.csv(rows, filename, opts);

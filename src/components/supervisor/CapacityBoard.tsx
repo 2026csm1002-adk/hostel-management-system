@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { HOSTELS, MAX_ROOMS_PER_SLOT } from "@/lib/constants";
+import { MAX_ROOMS_PER_SLOT } from "@/lib/constants";
+import type { CatalogHostel } from "@/lib/hostel-catalog";
+import { useHostels } from "@/components/shared/useHostels";
 import { apiFetch, errorMessage } from "@/lib/api-client";
 import { formatDateLabel } from "@/lib/dates";
 import { floorLabel } from "@/lib/room";
@@ -68,8 +70,8 @@ function GroupGrid({ group, date }: { group: BoardGroup; date: string | undefine
   );
 }
 
-export function CapacityBoard() {
-  const [hostelId, setHostelId] = useState<string>(HOSTELS[0].id);
+function Board({ hostels }: { hostels: CatalogHostel[] }) {
+  const [hostelId, setHostelId] = useState<string>(hostels[0]?.id ?? "");
   const [date, setDate] = useState<string | null>(null); // null = the first day (today)
   const [refresh, setRefresh] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -108,7 +110,7 @@ export function CapacityBoard() {
           >
             {(["Boys", "Girls"] as const).map((type) => (
               <optgroup key={type} label={`${type}' hostels`}>
-                {HOSTELS.filter((h) => h.type === type).map((h) => (
+                {hostels.filter((h) => h.type === type).map((h) => (
                   <option key={h.id} value={h.id}>
                     {h.name}
                   </option>
@@ -190,4 +192,12 @@ export function CapacityBoard() {
       )}
     </div>
   );
+}
+
+export function CapacityBoard() {
+  const { catalog, error } = useHostels();
+  if (error) return <p className="text-sm text-brick">{error}</p>;
+  if (!catalog) return <p className="text-sm text-ink-soft">Loading hostels…</p>;
+  if (catalog.length === 0) return <p className="text-sm text-ink-soft">No hostel has been added yet.</p>;
+  return <Board hostels={catalog} />;
 }

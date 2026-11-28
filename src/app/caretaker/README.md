@@ -18,7 +18,7 @@ Everything a caretaker can open under `/caretaker/...`.
 
 ### `layout.tsx`
 
-**What it does:** Shell with tabs Complaints and Swaps plus logout.
+**What it does:** Shell with tabs Complaints, Swap requests and Hostel detail plus logout.
 
 **Called by:** Every page under `/caretaker`.
 
@@ -28,3 +28,4 @@ Everything a caretaker can open under `/caretaker/...`.
 
 - `complaints/` : Complaint queue.
 - `swaps/` : Room-swap queue.
+- `hostel/` : Hostel detail: the first and last room number of every wing and floor, and the rooms students cannot choose. Students who type a room outside the range, or a room kept back, get an error when they save their profile.

@@ -1,9 +1,9 @@
 // tests/helpers.ts: small helpers shared by the integration tests.
 import { randomUUID } from "node:crypto";
-import { HOSTELS } from "@/lib/constants";
+import { originalHostelRows } from "@/server/db/original-hostels";
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db/client";
-import { attachment, cleaningBooking, complaint, hostel, staffUser, student, swapRequest } from "@/server/db/schema";
+import { attachment, cleaningBooking, complaint, hostel, hostelRoomRange, profileEditWindow, slotScheduleDay, slotScheduleDefault, staffUser, student, swapRequest } from "@/server/db/schema";
 
 export type StaffSeed = {
   name: string;
@@ -38,11 +38,15 @@ export async function resetDb(staff: StaffSeed[] = []) {
   await db.delete(cleaningBooking);
   await db.delete(complaint);
   await db.delete(student);
+  await db.delete(hostelRoomRange);
+  await db.delete(profileEditWindow);
+  await db.delete(slotScheduleDay);
+  await db.delete(slotScheduleDefault);
   await db.delete(staffUser);
 
   await db
     .insert(hostel)
-    .values(HOSTELS.map((h) => ({ hostelId: h.id, name: h.name, type: h.type })))
+    .values(originalHostelRows())
     .onConflictDoNothing();
 
   for (const s of staff) {

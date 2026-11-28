@@ -22,6 +22,34 @@
       "when": 1791892973823,
       "tag": "0002_cancellations",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1791892974823,
+      "tag": "0003_hostel_admin_layout",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1791892975823,
+      "tag": "0004_hostel_room_range",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1795843135238,
+      "tag": "0005_slot_schedule",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795929535238,
+      "tag": "0006_mobile_unique_edit_window",
+      "breakpoints": true
     }
   ]
 }

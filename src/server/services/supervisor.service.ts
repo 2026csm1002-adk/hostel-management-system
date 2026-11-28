@@ -1,5 +1,7 @@
-import { BOOKING_MAX_DAYS_AHEAD, HOSTELS, MAX_ROOMS_PER_SLOT, SLOT_STARTS } from "@/lib/constants";
+import { BOOKING_MAX_DAYS_AHEAD, MAX_ROOMS_PER_SLOT } from "@/lib/constants";
 import { addDays, slotLabel, todayISO } from "@/lib/dates";
+import type { Catalog } from "@/lib/hostel-catalog";
+import { getHostel } from "@/lib/hostels";
 import { floorLabel } from "@/lib/room";
 import { groupOfBooking, SHARED_SLOT_GROUP, slotGroupsOf } from "@/lib/supervisor-groups";
 import type { CleaningBookingRow } from "@/server/db/memory-store";
@@ -7,6 +9,9 @@ import { ValidationError } from "@/server/errors";
 import { studentRepo } from "@/server/repositories/student.repo";
 import { supervisorBoardRepo } from "@/server/repositories/supervisor-board.repo";
 import { requireRole } from "@/server/services/auth.service";
+import { loadCatalog } from "@/server/services/hostel-catalog.service";
+import { normalizeSlots } from "@/lib/slot-schedule";
+import { slotScheduleService } from "@/server/services/slot-schedule.service";
 import {
   wingExportService,
   type ExportFile,
@@ -28,7 +33,7 @@ type Placed = { row: CleaningBookingRow; group: string; wing: string };
  * Works out the wing group of every booking. Older bookings carry no slot group, so the wing of the
  * student who booked is looked up. Works with or without a stored `slotGroup`.
  */
-async function place(rows: CleaningBookingRow[]): Promise<Placed[]> {
+async function place(rows: CleaningBookingRow[], catalog: Catalog): Promise<Placed[]> {
   const wings = new Map<string, string>(); // studentId -> wing
   for (const id of new Set(rows.map((r) => r.studentId))) {
     const student = await studentRepo.findById(id);
@@ -38,7 +43,7 @@ async function place(rows: CleaningBookingRow[]): Promise<Placed[]> {
     // The wing saved on the booking wins; older bookings fall back to the student's current wing.
     const wing = row.wing?.trim().toUpperCase() || wings.get(row.studentId) || "";
     const stored = (row as { slotGroup?: string }).slotGroup;
-    return { row, wing, group: groupOfBooking(row.hostelId, stored, wing) };
+    return { row, wing, group: groupOfBooking(catalog, row.hostelId, stored, wing) };
   });
 }
 
@@ -54,28 +59,31 @@ export const supervisorService = {
    */
   async getBoard(user: SessionUser, hostelId: string): Promise<BoardDTO> {
     requireRole(user, ["Supervisor"]);
-    const hostel = HOSTELS.find((h) => h.id === hostelId);
+    const catalog = await loadCatalog();
+    const hostel = getHostel(catalog, hostelId);
     if (!hostel) throw new ValidationError("Choose a valid hostel.");
 
     const today = todayISO();
     const dates = windowDates(today);
     const rows = await supervisorBoardRepo.listForRange(dates[0], dates[dates.length - 1], hostelId);
-    const placed = await place(rows);
+    const placed = await place(rows, catalog);
+    const openByDate = await slotScheduleService.slotsForDates(hostelId, dates);
+    // The slots of a day: the supervisor's schedule, plus any slot that already has a booking (so no booking is ever hidden).
+    const slotsOfDay = (date: string, mine: Placed[]): string[] =>
+      normalizeSlots([...(openByDate.get(date) ?? []), ...mine.filter((p) => p.row.bookingDate === date).map((p) => p.row.slotStart)]);
 
     let booked = 0;
     let fullSlots = 0;
     let totalSlots = 0;
-    const groups = slotGroupsOf(hostelId).map((group) => {
+    const groups = slotGroupsOf(catalog, hostelId).map((group) => {
       const mine = placed.filter((p) => p.group === group.slotGroup);
       booked += mine.length;
       // A floor above the wing's own floors still gets a column if a booking exists there.
       const topFloor = Math.max(group.floorCount - 1, ...mine.map((p) => p.row.floor));
       const floors = Array.from({ length: topFloor + 1 }, (_, f) => f);
-      totalSlots += dates.length * floors.length * SLOT_STARTS.length;
-
       const days = dates.map((date) => ({
         date,
-        slots: SLOT_STARTS.map((slotStart) => ({
+        slots: slotsOfDay(date, mine).map((slotStart) => ({
           slotStart,
           label: slotLabel(slotStart),
           cells: floors.map((floor) => {
@@ -88,6 +96,7 @@ export const supervisorService = {
           }),
         })),
       }));
+      totalSlots += days.reduce((n, d) => n + d.slots.length * floors.length, 0);
       return { slotGroup: group.slotGroup, label: group.label, floors, days };
     });
 
@@ -105,18 +114,19 @@ export const supervisorService = {
     date?: string, // the day the supervisor selected; without it the whole window is exported
   ): Promise<ExportFile> {
     requireRole(user, ["Supervisor"]);
-    if (hostelId && !HOSTELS.some((h) => h.id === hostelId)) throw new ValidationError("Choose a valid hostel.");
+    const catalog = await loadCatalog();
+    if (hostelId && !getHostel(catalog, hostelId)) throw new ValidationError("Choose a valid hostel.");
 
     const today = todayISO();
     const window = windowDates(today);
     if (date && !window.includes(date)) throw new ValidationError("Choose a day shown on the board.");
     const dates = date ? [date] : window; // only the selected day, or all days when none is given
     const bookings = await supervisorBoardRepo.listForRange(dates[0], dates[dates.length - 1], hostelId);
-    const placed = await place(bookings);
+    const placed = await place(bookings, catalog);
 
     const sheets: WingSheet[] = [];
-    for (const hostel of hostelId ? HOSTELS.filter((h) => h.id === hostelId) : HOSTELS) {
-      for (const group of slotGroupsOf(hostel.id)) {
+    for (const hostel of hostelId ? catalog.filter((h) => h.id === hostelId) : catalog) {
+      for (const group of slotGroupsOf(catalog, hostel.id)) {
         const shared = group.slotGroup === SHARED_SLOT_GROUP;
         const rows: WingScheduleRow[] = placed
           .filter((p) => p.row.hostelId === hostel.id && p.group === group.slotGroup)
@@ -138,7 +148,7 @@ export const supervisorService = {
 
     const scope = hostelId ?? "all-hostels";
     const filename = `cleaning-schedule-${scope}-${date ?? today}.${format}`;
-    const hostelName = hostelId ? HOSTELS.find((h) => h.id === hostelId)!.name : "All hostels";
+    const hostelName = hostelId ? getHostel(catalog, hostelId)!.name : "All hostels";
     return format === "xlsx"
       ? wingExportService.scheduleXlsx(sheets, filename)
       : wingExportService.schedulePdf(sheets.flatMap((s) => s.rows), dates, hostelName, filename, !hostelId);

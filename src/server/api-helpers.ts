@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { auth } from "@/auth";
-import { AppError, UnauthorizedError } from "@/server/errors";
+import { isAdminEmail } from "@/lib/admin-emails";
+import { AppError, ForbiddenError, UnauthorizedError } from "@/server/errors";
 import { staffUserRepo } from "@/server/repositories/staff-user.repo";
 import { requireRole } from "@/server/services/auth.service";
 import type { Role, SessionUser } from "@/types";
@@ -11,17 +12,20 @@ export async function requireUser(allowed: Role[]): Promise<SessionUser> {
   const session = await auth();
   const u = session?.user;
   if (!u?.email) throw new UnauthorizedError();
+  if (u.rolePending) throw new ForbiddenError("Choose how you want to continue first.");
   const email = u.email.trim().toLowerCase();
   const user: SessionUser = { email, role: u.role, userId: u.userId ?? null, hostelId: u.hostelId ?? null };
   // The login cookie can be older than the staff table (staff ids change when the staff list moves to the database),
   // and an old id breaks foreign keys such as swap_request.caretaker_id. So for staff, take the id and hostel
   // from the staff table on every request instead of trusting the cookie.
-  if (user.role !== "Student") {
+  // The cookie can outlive the ADMIN_EMAILS list, so admin rights are re-checked on every request.
+  if (user.role === "Admin" && !isAdminEmail(email)) throw new ForbiddenError();
+  if (user.role !== "Student" && user.role !== "Admin") {
     const staff = await staffUserRepo.findByEmail(email);
-    if (staff) {
-      user.userId = staff.staffId;
-      user.hostelId = staff.hostelId ?? null;
-    }
+    // Removed by the Admin (for example together with their hostel): the old cookie must not keep working.
+    if (!staff) throw new ForbiddenError("Your staff account no longer exists.");
+    user.userId = staff.staffId;
+    user.hostelId = staff.hostelId ?? null;
   }
   requireRole(user, allowed);
   return user;

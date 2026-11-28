@@ -1,6 +1,6 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
-import { resolveRole } from "@/server/services/auth.service";
+import { resolveRole, resolveRoleAs, resolveRoles } from "@/server/services/auth.service";
 import type { Role } from "@/types";
 
 const allowedDomain = process.env.ALLOWED_EMAIL_DOMAIN?.trim().toLowerCase() || null;
@@ -12,7 +12,7 @@ const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 // Login proves WHO the person is (Google account). The `jwt` callback then looks the email up
 // (staff list -> that role, anyone else -> Student) and keeps role/userId/hostelId in the token,
 // so no database query is needed on every request.
-export const { handlers, auth, signIn, signOut } = NextAuth({
+export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
   providers: [
     Google({
       // Always show Google's account chooser, even if Chrome is already signed in.
@@ -45,7 +45,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
     // `account` exists only at the moment of signing in. Tokens created before roles existed
     // have no role yet, so they are resolved here too.
-    async jwt({ token, account, profile }) {
+    async jwt({ token, account, profile, trigger, session }) {
       // The Drive token is kept only in this (server-side) cookie, never in the session the browser sees.
       // src/server/drive-token.ts reads it and renews it when it has expired.
       if (account) {
@@ -55,19 +55,42 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // The student may untick the Drive permission on Google's screen.
         token.driveGranted = account.scope?.includes(DRIVE_SCOPE) ?? false;
       }
-      if (account || !token.role) {
-        const email = (profile?.email ?? token.email)?.toLowerCase();
-        if (email) {
+      const email = (profile?.email ?? token.email)?.toLowerCase();
+      if ((account || !token.roles) && email) {
+        // Usually one role. An Admin email that is also a Warden (or another staff email) has two:
+        // then no role is set yet and /choose-role asks which one to enter as.
+        const roles = await resolveRoles(email);
+        token.roles = roles;
+        if (roles.length === 1) {
           const resolved = await resolveRole(email);
           token.role = resolved.role;
           token.userId = resolved.userId;
           token.hostelId = resolved.hostelId;
+        } else {
+          token.role = undefined;
+          token.userId = null;
+          token.hostelId = null;
+        }
+      }
+
+      // The chosen role (from the /choose-role page). Only a role this email really has is accepted.
+      if (trigger === "update" && email) {
+        const wanted = (session as { user?: { role?: Role } } | undefined)?.user?.role;
+        const picked = wanted && token.roles?.includes(wanted) ? await resolveRoleAs(email, wanted) : null;
+        if (picked) {
+          token.role = picked.role;
+          token.userId = picked.userId;
+          token.hostelId = picked.hostelId;
         }
       }
       return token;
     },
 
     async session({ session, token }) {
+      // No role yet = the person has two roles and has not chosen. They are kept on /choose-role until they do
+      // (proxy.ts, requireUser and requirePageRole all check rolePending), so the "Student" below gives no access.
+      session.user.rolePending = !token.role;
+      session.user.roles = (token.roles ?? (token.role ? [token.role] : ["Student"])) as Role[];
       session.user.role = (token.role ?? "Student") as Role;
       session.user.userId = (token.userId as string | null | undefined) ?? null;
       session.user.hostelId = (token.hostelId as string | null | undefined) ?? null;

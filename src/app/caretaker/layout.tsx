@@ -1,11 +1,11 @@
 import { ComplaintsNavTag, SwapsNavTag } from "@/components/caretaker/CaretakerNavTags";
 import { RoleLayout } from "@/components/layout/RoleLayout";
-import { HOSTELS } from "@/lib/constants";
+import { hostelRepo } from "@/server/repositories/hostel.repo";
 import { requirePageRole } from "@/server/page-guards";
 
 export default async function CaretakerLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePageRole("Caretaker");
-  const hostel = HOSTELS.find((h) => h.id === user.hostelId)?.name ?? "No hostel assigned";
+  const hostel = (user.hostelId && (await hostelRepo.findById(user.hostelId))?.name) || "No hostel assigned";
 
   return (
     <RoleLayout
@@ -32,6 +32,8 @@ export default async function CaretakerLayout({ children }: { children: React.Re
             </>
           ),
         },
+        { href: "/caretaker/students", label: "Students" },
+        { href: "/caretaker/hostel", label: "Hostel detail" },
       ]}
     >
       {children}
