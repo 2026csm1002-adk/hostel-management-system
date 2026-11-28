@@ -22,7 +22,7 @@ const COMPLAINT_COLUMNS = [
   "complaint_id", "student_id", "category", "description", "status", "created_at", "resolved_at", "reregistered_from", "cancelled_at",
 ];
 const SWAP_COLUMNS = [
-  "swap_id", "student_id", "reason", "attachment_id", "status", "assigned_room", "caretaker_id", "warden_id", "warden_comment",
+  "swap_id", "student_id", "reason", "attachment_id", "status", "assigned_wing", "assigned_room", "caretaker_id", "warden_id", "warden_comment",
   "caretaker_comment", "created_at", "cancelled_at", "cancel_reason", "closed_at", "room_responded_at", "room_response_reason",
 ];
 
@@ -47,6 +47,7 @@ const swapDdl = (name: string) => `CREATE TABLE \`${name}\` (
   \`reason\` text NOT NULL,
   \`attachment_id\` text,
   \`status\` text NOT NULL,
+  \`assigned_wing\` text,
   \`assigned_room\` text,
   \`caretaker_id\` text,
   \`warden_id\` text,
@@ -187,6 +188,17 @@ export async function upgradeDatabase(client: Client): Promise<UpgradeReport> {
         changed.push(`hostel.${column}`);
       }
     }
+
+    // swap_request.assigned_wing: the wing is stored apart from the room number. Older rows kept "SE-294" in assigned_room.
+    if (!(await columnsOf(client, "swap_request")).includes("assigned_wing")) {
+      await client.execute("ALTER TABLE `swap_request` ADD `assigned_wing` text");
+      changed.push("swap_request.assigned_wing");
+    }
+    await client.execute(
+      "UPDATE `swap_request` SET `assigned_wing` = substr(`assigned_room`, 1, instr(`assigned_room`, '-') - 1), " +
+        "`assigned_room` = substr(`assigned_room`, instr(`assigned_room`, '-') + 1) " +
+        "WHERE `assigned_wing` IS NULL AND `assigned_room` LIKE '%-%'",
+    );
 
     // The caretaker's room ranges (migration 0004). A new table, so there is nothing to copy.
     if ((await tableSql(client, "hostel_room_range")) === null) {

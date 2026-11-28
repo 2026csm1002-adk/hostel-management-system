@@ -93,11 +93,11 @@ function buildRows(c: CleaningBookingDTO[], q: ComplaintDTO[], s: SwapDTO[]): Ro
       sortKey: x.createdAt,
       notes: [
         ...(x.wardenComment ? x.wardenComment.split("\n").map((l) => `Message · ${l}`) : []),
-        ...(x.assignedRoom ? [`New room assigned: ${formatAssignedRoom(x.assignedWing, x.assignedRoom)}`] : []),
+        ...(x.assignedRoom ? [`New room assigned: ${formatAssignedRoom(x)}`] : []),
         ...(x.status === "RoomAssigned" ? ["Please accept or reject this room. You can still cancel the request until you accept the room."] : []),
-        ...(x.status === "RoomAccepted" && x.roomRespondedAt ? [`You accepted room ${formatAssignedRoom(x.assignedWing, x.assignedRoom)} on ${day(x.roomRespondedAt)}.`] : []),
+        ...(x.status === "RoomAccepted" && x.roomRespondedAt ? [`You accepted room ${formatAssignedRoom(x)} on ${day(x.roomRespondedAt)}.`] : []),
         ...(x.status === "RoomDeclined" && x.roomRespondedAt
-          ? [`You rejected room ${formatAssignedRoom(x.assignedWing, x.assignedRoom)} on ${day(x.roomRespondedAt)}. Reason: ${x.roomResponseReason ?? ""} Your warden and caretaker can read this. You can send a new request.`]
+          ? [`You rejected room ${formatAssignedRoom(x)} on ${day(x.roomRespondedAt)}. Reason: ${x.roomResponseReason ?? ""} Your warden and caretaker can read this. You can send a new request.`]
           : []),
         ...(x.status === "Cancelled" && x.cancelledAt
           ? [

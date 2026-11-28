@@ -230,7 +230,8 @@ export const swapRequest = sqliteTable(
       () => attachment.attachmentId
     ),
     status: text("status").notNull(),
-    assignedRoom: text("assigned_room"),
+    assignedWing: text("assigned_wing"), // wing the caretaker picked, e.g. "SE"
+    assignedRoom: text("assigned_room"), // room number only, e.g. "294"
     caretakerId: text("caretaker_id").references(() => staffUser.staffId),
     wardenId: text("warden_id").references(() => staffUser.staffId),
     wardenComment: text("warden_comment"),

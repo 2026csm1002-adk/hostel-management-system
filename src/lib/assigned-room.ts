@@ -18,16 +18,16 @@ export function splitAssignedRoom(text: string | null | undefined): AssignedRoom
 type AssignedRoomColumns = { assignedWing?: string | null; assignedRoom?: string | null };
 
 /** Reads the assigned room of a swap_request row: the assigned_wing column first, the old "SE-294" text as fallback. */
-export function readAssignedRoom(row: AssignedRoomColumns): AssignedRoom | null {
-  const room = splitAssignedRoom(row.assignedRoom);
+export function readAssignedRoom(row: AssignedRoomColumns | null | undefined): AssignedRoom | null {
+  const room = splitAssignedRoom(row?.assignedRoom);
   if (!room) return null;
-  const wing = row.assignedWing?.trim().toUpperCase() || room.wing;
+  const wing = row?.assignedWing?.trim().toUpperCase() || room.wing;
   return { wing: wing || null, roomNo: room.roomNo };
 }
 
 /** The text shown on screen: "SE-294" (or "214" when there is no wing). */
-export function formatAssignedRoom(row: AssignedRoomColumns): string | null {
+export function formatAssignedRoom(row: AssignedRoomColumns | null | undefined): string | null {
   const room = readAssignedRoom(row);
-  if (!room) return row.assignedRoom ?? null;
+  if (!room) return row?.assignedRoom ?? null;
   return room.wing ? `${room.wing}-${room.roomNo}` : room.roomNo;
 }

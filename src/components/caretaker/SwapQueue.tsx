@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAssignedRoom } from "@/lib/assigned-room";
 import { useState } from "react";
 import { AssignRoomForm } from "@/components/caretaker/AssignRoomForm";
 import { ForwardForm } from "@/components/caretaker/ForwardForm";
@@ -195,7 +196,7 @@ export function SwapQueue() {
             const notes = [
               ...(s.caretakerComment ? [`Your comment to the warden: ${s.caretakerComment}`] : []),
               ...(s.wardenComment ? s.wardenComment.split("\n").map((l) => `Message to student · ${l}`) : []),
-              ...(s.assignedRoom ? [`New room assigned: ${s.assignedRoom}`] : []),
+              ...(s.assignedRoom ? [`New room assigned: ${formatAssignedRoom(s)}`] : []),
               ...(s.status === "Forwarded" ? ["Waiting for the warden’s decision."] : []),
               ...(s.status === "Waiting" ? ["Accepted, but no room was free. Assign one as soon as it is."] : []),
               ...(s.status === "Accepted" ? ["The warden accepted this request. Please assign a room."] : []),

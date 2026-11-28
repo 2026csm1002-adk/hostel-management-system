@@ -1,7 +1,6 @@
 import type { Catalog } from "@/lib/hostel-catalog";
 import { studentRoomError } from "@/lib/hostel-detail";
 import { wingError, wingsOf } from "@/lib/hostels";
-import { formatAssignedRoom } from "@/lib/assigned-room";
 import { roomError } from "@/lib/room";
 import { loadCatalog } from "@/server/services/hostel-catalog.service";
 import { hostelDetailRepo } from "@/server/repositories/hostel-detail.repo";
@@ -60,7 +59,8 @@ async function toDTO(
       ? fileStorage.viewUrl(attachment.storageFileId)
       : null,
     caretakerComment: swap.caretakerComment,
-    assignedRoom: formatAssignedRoom(swap), // shown as "SE-294"
+    assignedWing: swap.assignedWing,
+    assignedRoom: swap.assignedRoom,
     cancelledAt: swap.cancelledAt,
     cancelReason: swap.cancelReason,
     roomRespondedAt: swap.roomRespondedAt,

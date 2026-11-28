@@ -82,6 +82,7 @@ async function toDTO(row: SwapRequestRow): Promise<SwapDTO> {
     attachmentUrl: attachment
       ? fileStorage.viewUrl(attachment.storageFileId)
       : null,
+    assignedWing: row.assignedWing,
     assignedRoom: row.assignedRoom,
     wardenComment: row.wardenComment,
     canCancel: CANCELLABLE.includes(row.status as SwapStatus),
@@ -199,6 +200,7 @@ export const swapService = {
       reason: input.reason,
       attachmentId,
       status: "Pending",
+      assignedWing: null,
       assignedRoom: null,
       caretakerId: null,
       wardenId: null,
