@@ -19,13 +19,13 @@ import { caretakerSwapRepo } from "@/server/repositories/caretaker-swap.repo";
 import { mobileRepo } from "@/server/repositories/mobile.repo";
 import { fileStorage } from "@/server/storage/file-storage.client";
 import { staffUserRepo } from "@/server/repositories/staff-user.repo";
-import { studentRepo } from "@/server/repositories/student.repo";
+import { roomFullMessage, studentRepo } from "@/server/repositories/student.repo";
 import {
   swapRequestRepo,
   type SwapWithStudent,
 } from "@/server/repositories/swap-request.repo";
 import { addNote, notesFor } from "@/server/swap-notes";
-import { requireHostel, requireRole } from "@/server/services/auth.service";
+import { callerWing, requireHostel, requireRole, wingAllowed } from "@/server/services/auth.service";
 import type { MessageInput } from "@/lib/validators/swap.schema";
 import type {
   SessionUser,
@@ -85,8 +85,8 @@ async function loadOwned(user: SessionUser, swapId: string) {
   const swap = await swapRequestRepo.findById(swapId);
   const student = swap && (await studentRepo.findById(swap.studentId));
 
-  // A request from another hostel looks the same as one that does not exist.
-  if (!swap || !student || student.hostelId !== hostelId) {
+  // A request from another hostel (or, for a caretaker of one wing, another wing) looks the same as one that does not exist.
+  if (!swap || !student || student.hostelId !== hostelId || !wingAllowed(user, student.wing)) {
     throw new NotFoundError("Swap request not found.");
   }
 
@@ -114,7 +114,7 @@ export const caretakerSwapService = {
     );
 
     const catalog = await loadCatalog(); // once for the whole list, not once per request
-    return Promise.all(rows.map((r) => toDTO(r, catalog)));
+    return Promise.all(rows.filter((r) => wingAllowed(user, r.student.wing)).map((r) => toDTO(r, catalog)));
   },
 
   /**
@@ -254,6 +254,11 @@ export const caretakerSwapService = {
 
     if (problem) {
       throw new ValidationError(problem);
+    }
+
+    // A room that already has 2 students cannot be given to a third one.
+    if (await studentRepo.roomIsFull(student.hostelId, wing, room, student.studentId)) {
+      throw new ConflictError(roomFullMessage(wing, room));
     }
 
     // The request is closed now: every message on it is wiped (the room and status stay).

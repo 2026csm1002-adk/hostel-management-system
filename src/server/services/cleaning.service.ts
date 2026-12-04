@@ -9,11 +9,12 @@ import {
   isValidISODate,
   isWithinBookingWindow,
   slotLabel,
+  todayISO,
 } from "@/lib/dates";
 import { slotGroupOf } from "@/lib/hostels";
 import { loadCatalog } from "@/server/services/hostel-catalog.service";
 import { floorFromRoom, floorLabel } from "@/lib/room";
-import type { BookingInput } from "@/lib/validators/cleaning.schema";
+import type { BookingInput, FeedbackInput } from "@/lib/validators/cleaning.schema";
 import type { CleaningBookingRow } from "@/server/db/memory-store";
 import { ConflictError, NotFoundError, ValidationError } from "@/server/errors";
 import { cleaningBookingRepo } from "@/server/repositories/cleaning-booking.repo";
@@ -75,8 +76,12 @@ function toDTO(
     seat: row.seat,
     status: row.status as CleaningBookingDTO["status"],
     canCancel: row.status === "Confirmed" && canCancelCleaning(row.bookingDate),
+    feedback: row.feedback ?? null,
+    // Feedback can be written from the cleaning day on (when the booking can no longer be cancelled), once.
+    canGiveFeedback: !row.feedback && row.bookingDate <= todayISO(),
   };
 }
+
 
 export const cleaningService = {
   /**
@@ -224,8 +229,32 @@ export const cleaningService = {
     }
   },
 
+  /** The student's feedback on one of their cleanings: from the cleaning day on, one message per booking. */
+  async giveFeedback(email: string, bookingId: string, input: FeedbackInput): Promise<CleaningBookingDTO> {
+    const student = await profileService.requireProfile(email);
+    const row = await cleaningBookingRepo.findById(bookingId);
+
+    // Someone else's booking looks the same as one that does not exist.
+    if (!row || row.studentId !== student.studentId) {
+      throw new NotFoundError("Booking not found.");
+    }
+    if (row.bookingDate > todayISO()) {
+      throw new ValidationError(`You can give feedback from the day of the cleaning (${formatDateLabel(row.bookingDate)}).`);
+    }
+    if (row.feedback) {
+      throw new ConflictError("You have already given feedback for this cleaning.");
+    }
+
+    const saved = await cleaningBookingRepo.setFeedback(row.bookingId, student.studentId, input.message.trim(), new Date().toISOString());
+    if (!saved) throw new ConflictError("You have already given feedback for this cleaning.");
+
+    const fresh = await cleaningBookingRepo.findById(row.bookingId);
+    return toDTO(fresh ?? row, student.wing);
+  },
+
   /** My bookings, soonest first. Empty (not an error) while there is no profile. */
   async listMine(email: string): Promise<CleaningBookingDTO[]> {
+    await cleaningBookingRepo.purgeExpired(); // older than 6 months: deleted
     const profile = await profileService.getProfile(email);
 
     if (!profile) return [];

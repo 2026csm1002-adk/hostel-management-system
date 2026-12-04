@@ -66,21 +66,26 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
           token.role = resolved.role;
           token.userId = resolved.userId;
           token.hostelId = resolved.hostelId;
+          token.wing = resolved.wing ?? null;
         } else {
           token.role = undefined;
           token.userId = null;
           token.hostelId = null;
+          token.wing = null;
         }
       }
 
       // The chosen role (from the /choose-role page). Only a role this email really has is accepted.
       if (trigger === "update" && email) {
-        const wanted = (session as { user?: { role?: Role } } | undefined)?.user?.role;
-        const picked = wanted && token.roles?.includes(wanted) ? await resolveRoleAs(email, wanted) : null;
+        // `userId` says which post: a warden of two hostels has two Warden posts.
+        const asked = (session as { user?: { role?: Role; userId?: string | null } } | undefined)?.user;
+        const wanted = asked?.role;
+        const picked = wanted && token.roles?.includes(wanted) ? await resolveRoleAs(email, wanted, asked?.userId) : null;
         if (picked) {
           token.role = picked.role;
           token.userId = picked.userId;
           token.hostelId = picked.hostelId;
+          token.wing = picked.wing ?? null;
         }
       }
       return token;
@@ -94,6 +99,7 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
       session.user.role = (token.role ?? "Student") as Role;
       session.user.userId = (token.userId as string | null | undefined) ?? null;
       session.user.hostelId = (token.hostelId as string | null | undefined) ?? null;
+      session.user.wing = (token.wing as string | null | undefined) ?? null;
       return session;
     },
   },

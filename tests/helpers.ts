@@ -10,6 +10,7 @@ export type StaffSeed = {
   email: string;
   role: "Caretaker" | "Supervisor" | "Warden";
   hostel?: string; // hostel id such as "satluj"
+  wing?: string; // a caretaker who looks after one wing only
 };
 
 /** Moves every swap request's dates back by `days`, as if that much time had passed (for the 60-day rules). */
@@ -56,6 +57,7 @@ export async function resetDb(staff: StaffSeed[] = []) {
       googleEmail: s.email.trim().toLowerCase(),
       role: s.role,
       hostelId: s.role === "Supervisor" ? null : (s.hostel ?? null),
+      wing: s.wing ?? null,
     });
   }
 }

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { MAX_ROOMS_PER_SLOT } from "@/lib/constants";
+import { CLEANING_KEEP_DAYS, MAX_ROOMS_PER_SLOT } from "@/lib/constants";
+import { addDays, todayISO } from "@/lib/dates";
 import { db } from "@/server/db/client";
 import { cleaningBooking } from "@/server/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, sql } from "drizzle-orm";
 
 export type CleaningBookingRow = typeof cleaningBooking.$inferSelect;
 export type NewBooking = {
@@ -155,6 +156,41 @@ export const cleaningBookingRepo = {
     } catch {
       return { ok: false, reason: "slot-full" };
     }
+  },
+
+  /** Saves the student's feedback on one of their bookings, only if there is none yet. Returns false when nothing was saved. */
+  async setFeedback(bookingId: string, studentId: string, message: string, at: string): Promise<boolean> {
+    const saved = await db
+      .update(cleaningBooking)
+      .set({ feedback: message, feedbackAt: at })
+      .where(
+        and(
+          eq(cleaningBooking.bookingId, bookingId),
+          eq(cleaningBooking.studentId, studentId),
+          sql`${cleaningBooking.feedback} IS NULL`,
+        ),
+      )
+      .returning({ id: cleaningBooking.bookingId });
+    return saved.length > 0;
+  },
+
+  /** The feedback of one hostel, newest first. */
+  async listFeedback(hostelId: string): Promise<CleaningBookingRow[]> {
+    return db
+      .select()
+      .from(cleaningBooking)
+      .where(and(eq(cleaningBooking.hostelId, hostelId), isNotNull(cleaningBooking.feedback)))
+      .orderBy(desc(cleaningBooking.feedbackAt));
+  },
+
+  /** Deletes the bookings (with their feedback) whose cleaning day is older than `beforeDate` (YYYY-MM-DD). */
+  async purgeBefore(beforeDate: string): Promise<void> {
+    await db.delete(cleaningBooking).where(lt(cleaningBooking.bookingDate, beforeDate));
+  },
+
+  /** Bookings (and their feedback) whose cleaning day is more than CLEANING_KEEP_DAYS (about 6 months) ago are deleted. */
+  async purgeExpired(today: string = todayISO()): Promise<void> {
+    await this.purgeBefore(addDays(today, -CLEANING_KEEP_DAYS));
   },
 
   async listByStudent(studentId: string): Promise<CleaningBookingRow[]> {

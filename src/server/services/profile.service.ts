@@ -13,7 +13,7 @@ import { cleaningBookingRepo } from "@/server/repositories/cleaning-booking.repo
 import { mobileRepo } from "@/server/repositories/mobile.repo";
 import { profileEditRepo } from "@/server/repositories/profile-edit.repo";
 import { swapRequestRepo } from "@/server/repositories/swap-request.repo";
-import { MOBILE_TAKEN, studentRepo } from "@/server/repositories/student.repo";
+import { MOBILE_TAKEN, roomFullMessage, studentRepo } from "@/server/repositories/student.repo";
 import { loadCatalog } from "@/server/services/hostel-catalog.service";
 import { todayISO } from "@/lib/dates";
 import type { StudentProfile } from "@/types";
@@ -149,6 +149,10 @@ export const profileService = {
     // rooms kept back from students.
     const detailProblem = studentRoomError(await hostelDetailRepo.list(data.hostelId), catalog, data.hostelId, data.wing, data.roomNo);
     if (detailProblem) throw new ValidationError(detailProblem);
+    // At most 2 students per room of a wing. (An existing profile keeps its room, so only a new profile can run into this.)
+    if (!existing && (await studentRepo.roomIsFull(data.hostelId, data.wing, data.roomNo))) {
+      throw new ConflictError(roomFullMessage(data.wing, data.roomNo));
+    }
 
     const saved = await studentRepo.upsert({
       studentId,

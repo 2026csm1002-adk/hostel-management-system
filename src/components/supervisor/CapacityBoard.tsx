@@ -7,6 +7,7 @@ import { useHostels } from "@/components/shared/useHostels";
 import { apiFetch, errorMessage } from "@/lib/api-client";
 import { formatDateLabel } from "@/lib/dates";
 import { floorLabel } from "@/lib/room";
+import { FeedbackList } from "./FeedbackList";
 import type { BoardCell, BoardDTO, BoardGroup } from "@/types/supervisor-board";
 
 type Loaded = { key: string; board: BoardDTO | null; error: string | null };
@@ -190,6 +191,8 @@ function Board({ hostels }: { hostels: CatalogHostel[] }) {
           </p>
         </div>
       )}
+
+      <FeedbackList hostelId={hostelId} refresh={refresh} />
     </div>
   );
 }

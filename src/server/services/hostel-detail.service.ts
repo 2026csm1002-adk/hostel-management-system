@@ -4,7 +4,7 @@ import { floorLabel, roomHint } from "@/lib/room";
 import type { HostelDetailInput } from "@/lib/validators/hostel-detail.schema";
 import { ValidationError } from "@/server/errors";
 import { hostelDetailRepo } from "@/server/repositories/hostel-detail.repo";
-import { requireHostel, requireRole } from "@/server/services/auth.service";
+import { callerWing, requireHostel, requireRole } from "@/server/services/auth.service";
 import { loadCatalog } from "@/server/services/hostel-catalog.service";
 import type { SessionUser } from "@/types";
 import type { HostelDetailDTO } from "@/types/hostel-detail";
@@ -13,13 +13,14 @@ import type { HostelDetailDTO } from "@/types/hostel-detail";
 export const hostelDetailService = {
   async get(user: SessionUser): Promise<HostelDetailDTO> {
     requireRole(user, ["Caretaker"]);
-    return build(requireHostel(user));
+    return build(requireHostel(user), callerWing(user));
   },
 
   /** Saves the whole screen. Rows with nothing filled in are not stored (that wing and floor has no limit). */
   async save(user: SessionUser, input: HostelDetailInput): Promise<HostelDetailDTO> {
     requireRole(user, ["Caretaker"]);
     const hostelId = requireHostel(user);
+    const mine = callerWing(user); // set when this hostel has a caretaker per wing
     const catalog = await loadCatalog();
     const hostel = getHostel(catalog, hostelId);
     if (!hostel) throw new ValidationError("Your hostel was not found.");
@@ -28,6 +29,7 @@ export const hostelDetailService = {
     const seen = new Set<string>();
     for (const f of input.floors) {
       const wing = f.wing.toUpperCase();
+      if (mine && wing !== mine) throw new ValidationError(`You look after wing ${mine} only, so you cannot change wing ${wing}.`);
       const known = hostel.wings.find((w) => w.code.toUpperCase() === wing);
       if (!known || f.floor >= known.floors) throw new ValidationError(`${hostel.name} has no wing ${wing} with a ${floorLabel(f.floor).toLowerCase()}.`);
       if (seen.has(`${wing}|${f.floor}`)) throw new ValidationError(`Wing ${wing}, ${floorLabel(f.floor).toLowerCase()} is listed twice.`);
@@ -49,12 +51,13 @@ export const hostelDetailService = {
       rows.push(row);
     }
 
-    await hostelDetailRepo.replaceAll(hostelId, rows);
-    return build(hostelId);
+    if (mine) await hostelDetailRepo.replaceWing(hostelId, mine, rows);
+    else await hostelDetailRepo.replaceAll(hostelId, rows);
+    return build(hostelId, mine);
   },
 };
 
-async function build(hostelId: string): Promise<HostelDetailDTO> {
+async function build(hostelId: string, onlyWing: string | null = null): Promise<HostelDetailDTO> {
   const catalog = await loadCatalog();
   const hostel = getHostel(catalog, hostelId);
   if (!hostel) throw new ValidationError("Your hostel was not found.");
@@ -64,7 +67,7 @@ async function build(hostelId: string): Promise<HostelDetailDTO> {
     hostelName: hostel.name,
     roomHint: roomHint(catalog, hostelId),
     // Every wing and floor of the hostel as it is now; rows of a wing or floor that no longer exists are not shown.
-    wings: hostel.wings.map((w) => ({
+    wings: hostel.wings.filter((w) => !onlyWing || w.code.toUpperCase() === onlyWing).map((w) => ({
       wing: w.code.toUpperCase(),
       floors: Array.from({ length: w.floors }, (_, floor) => {
         const row = saved.find((r) => r.wing.toUpperCase() === w.code.toUpperCase() && r.floor === floor);

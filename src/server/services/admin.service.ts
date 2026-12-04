@@ -18,9 +18,14 @@ type PostRole = "Warden" | "Caretaker";
 function toDto(row: HostelRow, posts: StaffRow[], studentCount: number): AdminHostelDTO {
   const h = catalogHostelOfRow(row);
   const person = (role: PostRole): AdminPerson | null => {
-    const s = posts.find((p) => p.hostelId === row.hostelId && p.role === role);
+    // "The" caretaker is the one who looks after every wing; caretakers of single wings are listed separately.
+    const s = posts.find((p) => p.hostelId === row.hostelId && p.role === role && !p.wing);
     return s ? { id: s.staffId, fullName: s.fullName, email: s.googleEmail } : null;
   };
+  const wingCaretakers = posts
+    .filter((p) => p.hostelId === row.hostelId && p.role === "Caretaker" && p.wing)
+    .map((p) => ({ id: p.staffId, fullName: p.fullName, email: p.googleEmail, wing: (p.wing as string).toUpperCase() }))
+    .sort((a, b) => a.wing.localeCompare(b.wing));
   return {
     id: h.id,
     name: h.name,
@@ -30,6 +35,7 @@ function toDto(row: HostelRow, posts: StaffRow[], studentCount: number): AdminHo
     studentCount,
     warden: person("Warden"),
     caretaker: person("Caretaker"),
+    wingCaretakers,
   };
 }
 
@@ -68,25 +74,48 @@ async function posts(): Promise<StaffRow[]> {
 }
 
 /**
- * The email must be an institute email and must not belong to anybody else (staff, admin or student).
- * `ownStaffIds`: people who are edited in the same request. Their current email may be reused, because they are
- * moving to another one (this is what lets the warden and the caretaker swap emails).
- * `role`: the post the email is for. An administrator's email is allowed for the Warden post only: an administrator
- * can also be a warden, and at login they are then asked which of the two to continue as (/choose-role).
+ * The email must be an institute email and must not belong to a student or an administrator (an administrator may be a warden).
+ * One person may hold several posts (warden of two hostels, caretaker of a wing in two hostels, ...), and at login they
+ * choose which post to continue as (/choose-role). What is not allowed: a supervisor who also holds another post, and
+ * two posts of the same person in the same hostel.
+ * `ownStaffIds`: posts that are edited in the same request. Their current email may be reused, because they are moving
+ * to another one (this is what lets the warden and the caretaker swap emails).
+ * `role` / `hostelId`: the post the email is for.
  */
-async function assertEmailFree(email: string, ownStaffIds: string[] = [], role?: "Warden" | "Caretaker" | "Supervisor"): Promise<void> {
+async function assertEmailFree(
+  email: string,
+  ownStaffIds: string[] = [],
+  role?: "Warden" | "Caretaker" | "Supervisor",
+  hostelId?: string | null,
+): Promise<void> {
   const domain = process.env.ALLOWED_EMAIL_DOMAIN?.trim().toLowerCase();
   if (domain && !email.endsWith("@" + domain)) throw new ValidationError(`Use an @${domain} email address.`);
   if (isAdminEmail(email) && role !== "Warden") {
     throw new ConflictError(`${email} belongs to an administrator. An administrator can be added only as a warden.`);
   }
-  const staff = await staffUserRepo.findByEmail(email);
-  if (staff && !ownStaffIds.includes(staff.staffId)) {
-    throw new ConflictError(`${email} is already used by ${staff.fullName} (${staff.role}).`);
+  for (const s of await staffUserRepo.listByEmail(email)) {
+    if (ownStaffIds.includes(s.staffId)) continue;
+    const sameHostel = !!hostelId && s.hostelId === hostelId;
+    if (role === "Supervisor" || s.role === "Supervisor" || sameHostel) {
+      throw new ConflictError(`${email} is already used by ${s.fullName} (${s.role}${sameHostel ? " of this hostel" : ""}).`);
+    }
   }
   if (await studentRepo.findByEmail(email)) {
     throw new ConflictError(`${email} belongs to a student, so it cannot be used for staff.`);
   }
+}
+
+/** Checks that do not need the database (the form checks them too; the service repeats them so no caller can skip them). */
+function assertPostsMakeSense(input: HostelInput): void {
+  const codes = input.wings.map((w) => w.code.toUpperCase());
+  const wc = input.wingCaretakers ?? [];
+  const unknown = wc.find((c) => !codes.includes(c.wing.toUpperCase()));
+  if (unknown) throw new ValidationError(`This hostel has no wing ${unknown.wing}, so it cannot have a caretaker.`);
+  const twice = wc.find((c, i) => wc.findIndex((o) => o.wing.toUpperCase() === c.wing.toUpperCase()) !== i);
+  if (twice) throw new ValidationError(`Wing ${twice.wing} has two caretakers.`);
+  const emails = [input.warden?.email, input.caretaker?.email, ...wc.map((c) => c.email)].filter((e): e is string => !!e).map((e) => e.toLowerCase());
+  const same = emails.find((e, i) => emails.indexOf(e) !== i);
+  if (same) throw new ConflictError(`${same} is used twice in this hostel. One person holds one post per hostel.`);
 }
 
 const wingsJson = (input: HostelInput) => JSON.stringify(input.wings.map((w) => ({ code: w.code, floors: w.floors })));
@@ -102,9 +131,11 @@ export const adminService = {
   async createHostel(user: SessionUser, input: HostelInput): Promise<AdminHostelDTO> {
     requireRole(user, ["Admin"]);
     const id = slug(input.name);
+    assertPostsMakeSense(input);
     await assertNameFree(input.name);
     // Check everything first, so a bad email does not leave a half-created hostel behind.
-    for (const [role, p] of [["Warden", input.warden], ["Caretaker", input.caretaker]] as const) if (p) await assertEmailFree(p.email, [], role);
+    for (const [role, p] of [["Warden", input.warden], ["Caretaker", input.caretaker]] as const) if (p) await assertEmailFree(p.email, [], role, id);
+    for (const c of input.wingCaretakers ?? []) await assertEmailFree(c.email, [], "Caretaker", id);
 
     await hostelRepo.insert({
       hostelId: id,
@@ -118,6 +149,9 @@ export const adminService = {
     for (const [role, p] of [["Warden", input.warden], ["Caretaker", input.caretaker]] as const) {
       if (p) created.push(await staffUserRepo.insert({ staffId: randomUUID(), fullName: p.fullName, googleEmail: p.email, role, hostelId: id }));
     }
+    for (const c of input.wingCaretakers ?? []) {
+      created.push(await staffUserRepo.insert({ staffId: randomUUID(), fullName: c.fullName, googleEmail: c.email, role: "Caretaker", hostelId: id, wing: c.wing }));
+    }
     return toDto((await hostelRepo.findById(id))!, created, 0);
   },
 
@@ -126,6 +160,7 @@ export const adminService = {
     const row = await hostelRepo.findById(hostelId);
     if (!row) throw new NotFoundError("Hostel not found.");
     await assertNameFree(input.name, hostelId);
+    assertPostsMakeSense(input);
 
     // Boys / Girls cannot change under the students who already live here.
     if (row.type !== input.type) {
@@ -156,12 +191,28 @@ export const adminService = {
     }
 
     const current = (await posts()).filter((s) => s.hostelId === hostelId);
-    const existing = (role: PostRole) => current.find((s) => s.role === role);
+    const existing = (role: PostRole) => current.find((s) => s.role === role && !s.wing);
+    const wingPosts = current.filter((s) => s.role === "Caretaker" && s.wing);
+    const wantedWing = input.wingCaretakers; // undefined = leave the wing caretakers alone
+    const wingPostOf = (wing: string) => wingPosts.find((s) => (s.wing as string).toUpperCase() === wing);
+    const wingRemovals = wantedWing ? wingPosts.filter((s) => !wantedWing.some((c) => c.wing === (s.wing as string).toUpperCase())) : [];
+    for (const s of wingRemovals) {
+      if ((await staffUserRepo.countSwapReferences(s.staffId)) > 0) {
+        throw new ConflictError(`${s.fullName} (caretaker of wing ${s.wing}) is linked to room-swap requests, so the post cannot be removed. Put the new caretaker's name and email there instead.`);
+      }
+    }
     // Both posts may be edited together (even swapping their emails), so each may reuse the other's current email.
     const beingEdited = (["Warden", "Caretaker"] as const).filter((r) => (r === "Warden" ? input.warden : input.caretaker) && existing(r)).map((r) => existing(r)!.staffId);
-    for (const [role, p] of [["Warden", input.warden], ["Caretaker", input.caretaker]] as const) {
-      if (p) await assertEmailFree(p.email, beingEdited, role);
+    for (const c of wantedWing ?? []) {
+      const have = wingPostOf(c.wing);
+      if (have) beingEdited.push(have.staffId);
     }
+    // Posts that are removed in this request free their email too.
+    beingEdited.push(...wingRemovals.map((s) => s.staffId));
+    for (const [role, p] of [["Warden", input.warden], ["Caretaker", input.caretaker]] as const) {
+      if (p) await assertEmailFree(p.email, beingEdited, role, hostelId);
+    }
+    for (const c of wantedWing ?? []) await assertEmailFree(c.email, beingEdited, "Caretaker", hostelId);
 
     await hostelRepo.update(hostelId, {
       name: input.name,
@@ -171,7 +222,12 @@ export const adminService = {
     });
     // A person who already holds the post is edited in place (same staff id, so old swap requests stay linked).
     const edits: { staffId: string; fullName: string; googleEmail: string }[] = [];
-    const additions: { role: PostRole; fullName: string; email: string }[] = [];
+    const additions: { role: PostRole; fullName: string; email: string; wing?: string }[] = [];
+    for (const c of wantedWing ?? []) {
+      const have = wingPostOf(c.wing);
+      if (have) edits.push({ staffId: have.staffId, fullName: c.fullName, googleEmail: c.email });
+      else additions.push({ role: "Caretaker", fullName: c.fullName, email: c.email, wing: c.wing });
+    }
     for (const [role, p] of [["Warden", input.warden], ["Caretaker", input.caretaker]] as const) {
       if (!p) continue;
       const have = existing(role);
@@ -179,7 +235,8 @@ export const adminService = {
       else additions.push({ role, fullName: p.fullName, email: p.email });
     }
     await staffUserRepo.updateMany(edits); // one transaction: a warden / caretaker email swap works
-    for (const a of additions) await staffUserRepo.insert({ staffId: randomUUID(), fullName: a.fullName, googleEmail: a.email, role: a.role, hostelId });
+    for (const s of wingRemovals) await staffUserRepo.remove(s.staffId);
+    for (const a of additions) await staffUserRepo.insert({ staffId: randomUUID(), fullName: a.fullName, googleEmail: a.email, role: a.role, hostelId, wing: a.wing ?? null });
     return toDto((await hostelRepo.findById(hostelId))!, (await posts()).filter((s) => s.hostelId === hostelId), (await studentRepo.countsByHostel()).get(hostelId) ?? 0);
   },
 
@@ -208,7 +265,7 @@ export const adminService = {
     requireRole(user, ["Admin"]);
     const s = await staffUserRepo.findById(staffId);
     if (!s) throw new NotFoundError("Person not found.");
-    await assertEmailFree(input.email, [staffId], s.role as "Warden" | "Caretaker" | "Supervisor");
+    await assertEmailFree(input.email, [staffId], s.role as "Warden" | "Caretaker" | "Supervisor", s.hostelId);
     await staffUserRepo.update(staffId, { fullName: input.fullName, googleEmail: input.email });
     return { id: staffId, fullName: input.fullName, email: input.email };
   },

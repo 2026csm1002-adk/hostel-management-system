@@ -3,8 +3,13 @@ import { attachment, cleaningBooking, complaint, student, swapRequest } from "@/
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { isUniqueViolation } from "@/server/db/errors";
 import { ConflictError } from "@/server/errors";
+import { MAX_STUDENTS_PER_ROOM } from "@/lib/constants";
 
 export const MOBILE_TAKEN = "This mobile number is already used by another student.";
+
+/** The message when a room already has MAX_STUDENTS_PER_ROOM students. */
+export const roomFullMessage = (wing: string, roomNo: string) =>
+  `Room ${wing.trim().toUpperCase()}-${roomNo.trim()} already has ${MAX_STUDENTS_PER_ROOM} students. A room can have at most ${MAX_STUDENTS_PER_ROOM} students.`;
 
 export type StudentRow = typeof student.$inferSelect;
 export type NewStudentRow = typeof student.$inferInsert;
@@ -63,6 +68,23 @@ export const studentRepo = {
       .from(student)
       .where(and(eq(student.hostelId, hostelId), sql`upper(${student.wing}) = ${wing.trim().toUpperCase()}`));
     return row?.n ?? 0;
+  },
+
+  /** How many students live in this room of this wing of this hostel (not counting `exceptStudentId`). */
+  async countInRoom(hostelId: string, wing: string, roomNo: string, exceptStudentId?: string): Promise<number> {
+    const conditions = [
+      eq(student.hostelId, hostelId),
+      sql`upper(${student.wing}) = ${wing.trim().toUpperCase()}`,
+      sql`trim(${student.roomNo}) = ${roomNo.trim()}`,
+    ];
+    if (exceptStudentId) conditions.push(sql`${student.studentId} <> ${exceptStudentId}`);
+    const [row] = await db.select({ n: count() }).from(student).where(and(...conditions));
+    return row?.n ?? 0;
+  },
+
+  /** True when this room of this wing already has the most students allowed (not counting `exceptStudentId`). */
+  async roomIsFull(hostelId: string, wing: string, roomNo: string, exceptStudentId?: string): Promise<boolean> {
+    return (await this.countInRoom(hostelId, wing, roomNo, exceptStudentId)) >= MAX_STUDENTS_PER_ROOM;
   },
 
   /** The caretaker moves a student to another wing / room. */

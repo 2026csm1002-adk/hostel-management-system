@@ -58,6 +58,10 @@ async function ensureColumns(target: { all: typeof db.all; run: typeof db.run })
   await ensure("student", "mobile_no");
   await ensure("swap_request", "caretaker_comment");
   await ensure("swap_request", "assigned_wing");
+  await ensure("cleaning_booking", "feedback");
+  await ensure("cleaning_booking", "feedback_at");
+  await ensure("staff_user", "wing");
+  await target.run(sql.raw("DROP INDEX IF EXISTS staff_user_google_email_unique")); // one person can hold several posts
   await ensure("hostel", "wings");
   await ensure("hostel", "rooms_start_at", "integer");
   await ensure("hostel", "shared_slots", "integer");

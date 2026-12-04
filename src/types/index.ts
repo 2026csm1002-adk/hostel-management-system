@@ -19,6 +19,7 @@ export type SessionUser = {
   role: Role;
   userId: string | null;   // null = student who has not created a profile yet
   hostelId: string | null; // null for the Supervisor and for such a student
+  wing?: string | null;    // a caretaker of one wing: that wing (they see only its students); null / missing = every wing
 };
 
 // ---------------------------------------------------------------------------
@@ -64,6 +65,22 @@ export type CleaningBookingDTO = {
   seat: number;
   status: CleaningStatus;
   canCancel: boolean; // true until 11:59 PM of the day before the booking date
+  feedback: string | null; // what the student wrote about this cleaning
+  canGiveFeedback: boolean; // from the cleaning day on, once
+};
+
+/** One feedback message, for the supervisor. */
+export type CleaningFeedbackDTO = {
+  id: string;
+  date: string; // the cleaning day
+  slotStart: string;
+  label: string;
+  floorLabel: string;
+  wing: string;
+  roomNo: string;
+  studentName: string;
+  message: string;
+  writtenAt: string; // ISO time
 };
 
 export type ComplaintDTO = {

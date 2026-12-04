@@ -141,5 +141,25 @@ const cells = (ws: ExcelJS.Worksheet) =>
       expect(raw).toContain("Ground floor");
       expect((raw.match(/\/Type \/Page\b/g) ?? []).length).toBe(BOOKING_MAX_DAYS_AHEAD + 1); // one page per date
     });
+
+    it("PDF: after each hostel it prints how many rooms that hostel has to clean (the same room twice counts once)", async () => {
+      await book({ hostelId: "satluj", wing: "SE", room: "105", floor: 0 });
+      await book({ hostelId: "satluj", wing: "SE", room: "106", floor: 0 });
+      await book({ hostelId: "satluj", wing: "SE", room: "106", floor: 0, slot: "10:00" }); // 106 again, another slot
+      await book({ hostelId: "beas", wing: "BE", room: "105", floor: 0 });
+
+      // jsPDF writes the page text uncompressed, so the words can be read straight from the file
+      const text = async (hostelId?: string) =>
+        Buffer.from((await supervisorService.exportSchedule(supervisor, "pdf", hostelId, day2())).body as Uint8Array).toString("latin1");
+
+      const one = await text("satluj");
+      expect(one).toContain("Total rooms to clean in Satluj: 2");
+      expect(one).not.toContain("Beas");
+
+      const all = await text();
+      expect(all).toContain("Total rooms to clean in Satluj: 2");
+      expect(all).toContain("Total rooms to clean in Beas: 1");
+      expect(all.indexOf("Total rooms to clean in Beas")).toBeLessThan(all.indexOf("Total rooms to clean in Satluj")); // after each hostel's own rows
+    });
   });
 }

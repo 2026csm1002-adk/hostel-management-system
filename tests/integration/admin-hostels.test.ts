@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { notInArray } from "drizzle-orm";
 import { db } from "@/server/db/client";
-import { hostel } from "@/server/db/schema";
+import { hostel, profileEditWindow, slotScheduleDay, slotScheduleDefault, swapSetting } from "@/server/db/schema";
 import { originalHostelRows } from "@/server/db/original-hostels";
 import { adminService } from "@/server/services/admin.service";
 import { profileService } from "@/server/services/profile.service";
@@ -80,7 +80,8 @@ describe("Admin: warden and caretaker can swap emails", () => {
     await adminService.addSupervisor(admin, person("sup"));
     await expect(adminService.updateHostel(admin, h.id, { ...base, warden: person("sup") })).rejects.toThrow(/already used by Person sup \(Supervisor\)/);
     const other = await adminService.createHostel(admin, { ...base, name: "Other", warden: person("w9"), caretaker: person("c9") });
-    await expect(adminService.updateHostel(admin, h.id, { ...base, warden: person("w9") })).rejects.toThrow(/already used by Person w9 \(Warden\)/);
+    // the caretaker of this very hostel is already a post here: one person holds one post per hostel
+    await expect(adminService.updateHostel(admin, h.id, { ...base, warden: person("c1") })).rejects.toThrow(/used twice|already used by Person c1/);
     expect(other.warden?.email).toBe("w9@iitrpr.ac.in"); // untouched
     expect((await adminService.listHostels(admin)).find((x) => x.id === h.id)?.warden?.email).toBe("w1@iitrpr.ac.in"); // nothing half-saved
   });
@@ -105,5 +106,24 @@ describe("Admin: hostel names", () => {
     await expect(adminService.updateHostel(admin, b.id, { ...base, name: "BLOCK-A", warden: null, caretaker: null })).rejects.toThrow(/too close to the existing hostel "Block A"/);
     await expect(adminService.updateHostel(admin, b.id, { ...base, name: "Block C", warden: null, caretaker: null })).resolves.toMatchObject({ name: "Block C", id: b.id });
     await expect(adminService.updateHostel(admin, b.id, { ...base, name: "Block-C", warden: null, caretaker: null })).resolves.toMatchObject({ name: "Block-C" }); // its own name
+  });
+});
+
+describe("Admin: removing a hostel", () => {
+  it("also removes its settings, slot schedule and edit window rows, so the foreign keys do not block it", async () => {
+    const h = await adminService.createHostel(admin, base);
+    const now = new Date().toISOString();
+    await db.insert(swapSetting).values({ hostelId: h.id, enabled: true, updatedAt: now });
+    await db.insert(slotScheduleDefault).values({ hostelId: h.id, slots: "[]", updatedAt: now });
+    await db.insert(slotScheduleDay).values({ hostelId: h.id, slotDate: "2026-12-01", slots: "[]", updatedAt: now });
+    await db.insert(profileEditWindow).values({ hostelId: h.id, mode: "closed", batches: "", updatedAt: now });
+    await student(h.id, "PA", "205");
+
+    await expect(adminService.removeHostel(admin, h.id)).resolves.toEqual({ students: 1 });
+    expect((await adminService.listHostels(admin)).some((x) => x.id === h.id)).toBe(false);
+    expect(await db.select().from(swapSetting)).toHaveLength(0);
+    expect(await db.select().from(slotScheduleDefault)).toHaveLength(0);
+    expect(await db.select().from(slotScheduleDay)).toHaveLength(0);
+    expect(await db.select().from(profileEditWindow)).toHaveLength(0);
   });
 });

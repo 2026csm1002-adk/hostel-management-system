@@ -158,12 +158,30 @@ export const wingExportService = {
         groups.set(key, g);
       }
       const head = [showHostel ? ["Hostel", "Wing", "Floor", "Slot", "Rooms to clean"] : ["Wing", "Floor", "Slot", "Rooms to clean"]];
-      const body = [...groups.values()].map((g) => {
-        const cells = [g.wing, g.floor, g.slot, g.rooms.join(", ")];
-        return showHostel ? [g.hostel, ...cells] : cells;
-      });
-      if (body.length === 0) body.push([{ content: "No bookings for this day.", colSpan: head[0].length } as never]);
-      autoTable(doc, { startY: 31, head, body });
+      // After the last row of each hostel: how many different rooms that hostel has to clean this day.
+      const roomsOfHostel = new Map<string, Set<string>>();
+      for (const r of all.filter((x) => x.date === date)) {
+        const rooms = roomsOfHostel.get(r.hostelName) ?? new Set<string>();
+        rooms.add(`${r.wing || r.groupLabel}|${r.roomNo}`); // the same room booked in two slots is still one room
+        roomsOfHostel.set(r.hostelName, rooms);
+      }
+      const body: unknown[][] = [];
+      const hostelNames = [...new Set([...groups.values()].map((g) => g.hostel))];
+      for (const hostel of hostelNames) {
+        for (const g of [...groups.values()].filter((x) => x.hostel === hostel)) {
+          const cells = [g.wing, g.floor, g.slot, g.rooms.join(", ")];
+          body.push(showHostel ? [g.hostel, ...cells] : cells);
+        }
+        body.push([
+          {
+            content: `Total rooms to clean in ${hostel}: ${roomsOfHostel.get(hostel)?.size ?? 0}`,
+            colSpan: head[0].length,
+            styles: { fontStyle: "bold", fillColor: [225, 238, 234] },
+          },
+        ]);
+      }
+      if (body.length === 0) body.push([{ content: "No bookings for this day.", colSpan: head[0].length }]);
+      autoTable(doc, { startY: 31, head, body: body as never });
     });
     return { filename, contentType: "application/pdf", body: new Uint8Array(doc.output("arraybuffer")) };
   },

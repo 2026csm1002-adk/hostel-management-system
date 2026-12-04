@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ALL_SLOT_STARTS } from "@/lib/constants";
+import { ALL_SLOT_STARTS, CLEANING_FEEDBACK_MAX_CHARS, CLEANING_FEEDBACK_MIN_CHARS } from "@/lib/constants";
 import { isValidISODate } from "@/lib/dates";
 
 const date = z.string().refine(isValidISODate, "Choose a valid date");
@@ -10,6 +10,16 @@ export const bookingSchema = z.object({
   date,
   slotStart: z.enum(ALL_SLOT_STARTS, { error: "Choose a time slot" }),
 });
+
+// The student's feedback on a cleaning (one message per booking).
+export const feedbackSchema = z.object({
+  message: z
+    .string({ error: "Write your feedback" })
+    .trim()
+    .min(CLEANING_FEEDBACK_MIN_CHARS, `Write at least ${CLEANING_FEEDBACK_MIN_CHARS} characters`)
+    .max(CLEANING_FEEDBACK_MAX_CHARS, `Keep it within ${CLEANING_FEEDBACK_MAX_CHARS} characters`),
+});
+export type FeedbackInput = z.infer<typeof feedbackSchema>;
 
 export const availabilityQuerySchema = z.object({ date });
 

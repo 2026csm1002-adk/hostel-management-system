@@ -38,6 +38,10 @@ function HostelForm({
   );
   const [warden, setWarden] = useState<PersonDraft>(draftOf(hostel?.warden ?? null));
   const [caretaker, setCaretaker] = useState<PersonDraft>(draftOf(hostel?.caretaker ?? null));
+  // Optional: a separate caretaker for each wing (wing code -> person).
+  const [wingCaretakers, setWingCaretakers] = useState<Record<string, PersonDraft>>(
+    Object.fromEntries((hostel?.wingCaretakers ?? []).map((c) => [c.wing, draftOf(c)])),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,6 +59,11 @@ function HostelForm({
         wings: wings.map((w) => ({ code: w.code, floors: w.floors.trim() === "" ? NaN : Number(w.floors) })),
         warden: personPayload(warden),
         caretaker: personPayload(caretaker),
+        // The full set of wing caretakers; a wing left empty has none (an existing one is removed).
+        wingCaretakers: wings
+          .map((w) => ({ wing: w.code.trim().toUpperCase(), person: personPayload(wingCaretakers[w.code.trim().toUpperCase()] ?? emptyPerson) }))
+          .filter((c) => c.wing && c.person)
+          .map((c) => ({ wing: c.wing, ...c.person! })),
       };
       // NaN cannot travel as JSON; send null so the server says "Enter the number of floors".
       const json = JSON.stringify(body, (_k, v) => (typeof v === "number" && Number.isNaN(v) ? null : v));
@@ -141,6 +150,22 @@ function HostelForm({
       <fieldset className="mt-5">
         <legend className="mb-2 text-[13px] font-semibold">Caretaker</legend>
         <PersonFields value={caretaker} onChange={setCaretaker} />
+      </fieldset>
+      <fieldset className="mt-5">
+        <legend className="mb-1 text-[13px] font-semibold">Caretaker of one wing (optional)</legend>
+        <p className="mb-2.5 text-xs text-ink-soft">
+          Use this when each wing has its own caretaker. That caretaker sees only the students and requests of their wing. The same
+          person can also be warden or caretaker of another hostel: they then choose which post to continue as after login.
+        </p>
+        {wings
+          .map((w) => w.code.trim().toUpperCase())
+          .filter((code, i, all) => code && all.indexOf(code) === i)
+          .map((code) => (
+            <div key={code} className="mb-3">
+              <div className="mb-1 font-mono text-xs text-ink-soft">Wing {code}</div>
+              <PersonFields value={wingCaretakers[code] ?? emptyPerson} onChange={(v) => setWingCaretakers((m) => ({ ...m, [code]: v }))} />
+            </div>
+          ))}
       </fieldset>
       <p className="mt-2 text-xs text-ink-soft">
         Leave a person empty to add them later. Changing the name or email of an existing warden or caretaker updates that same
@@ -271,6 +296,9 @@ export function HostelManager() {
             </p>
             <PostRow label="Warden" person={h.warden} onRemoved={done} onError={setRowError} />
             <PostRow label="Caretaker" person={h.caretaker} onRemoved={done} onError={setRowError} />
+            {h.wingCaretakers.map((c) => (
+              <PostRow key={c.id} label={`Caretaker · wing ${c.wing}`} person={c} onRemoved={done} onError={setRowError} />
+            ))}
           </section>
         ))}
       </div>

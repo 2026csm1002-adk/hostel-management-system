@@ -1,8 +1,9 @@
-import { CANCELLED_SWAP_KEEP_DAYS } from "@/lib/constants";
+import { CANCELLED_SWAP_KEEP_DAYS, MAX_STUDENTS_PER_ROOM } from "@/lib/constants";
+import { ConflictError } from "@/server/errors";
 import { db } from "@/server/db/client";
 import { attachment, student, swapRequest } from "@/server/db/schema";
 import { readAssignedRoom } from "@/lib/assigned-room";
-import { and, desc, eq, inArray, isNotNull, lt, ne, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, lt, ne, or, sql } from "drizzle-orm";
 
 export type SwapRequestRow = typeof swapRequest.$inferSelect;
 export type StudentRow = typeof student.$inferSelect;
@@ -95,6 +96,26 @@ export const swapRequestRepo = {
       if (updated && patch.status === "RoomAccepted") {
         const room = readAssignedRoom(updated);
         if (room) {
+          // The room may have filled up since the caretaker assigned it: at most 2 students per room. Throwing here
+          // undoes the update above, so the request stays "RoomAssigned" and the student can still reject it.
+          const [me] = await tx.select().from(student).where(eq(student.studentId, studentId)).limit(1);
+          const wing = (room.wing ?? me?.wing ?? "").trim().toUpperCase();
+          const [others] = await tx
+            .select({ n: count() })
+            .from(student)
+            .where(
+              and(
+                eq(student.hostelId, me?.hostelId ?? ""),
+                sql`upper(${student.wing}) = ${wing}`,
+                sql`trim(${student.roomNo}) = ${room.roomNo.trim()}`,
+                sql`${student.studentId} <> ${studentId}`,
+              ),
+            );
+          if ((others?.n ?? 0) >= MAX_STUDENTS_PER_ROOM) {
+            throw new ConflictError(
+              `Room ${wing}-${room.roomNo} now has ${MAX_STUDENTS_PER_ROOM} students, so you cannot move in. Please reject this room and ask for another one.`,
+            );
+          }
           await tx
             .update(student)
             .set(room.wing ? { wing: room.wing, roomNo: room.roomNo } : { roomNo: room.roomNo })

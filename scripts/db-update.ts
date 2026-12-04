@@ -1,55 +1,43 @@
-// npm run db:update
-//
-// Brings the database in DATABASE_URL (local file or Turso) up to date with src/server/db/schema.ts. Safe to run any time, and again.
-//   - empty database               -> runs all migrations in ./drizzle
-//   - database that already exists -> upgradeDatabase(): adds only what is missing and keeps every row
-//     (works whether it was created by db:push or by the migrations)
-// Afterwards the migration journal is brought up to date, so a later `drizzle-kit migrate` does not try to repeat the work.
-import { createHash } from "node:crypto";
+// scripts/db-update.ts  (run with: npm run db:update)
+// Brings the database up to the current schema without losing data.
+// - A database that already has the app's tables is only upgraded by upgradeDatabase() (src/server/db/upgrade.ts).
+// - An empty database is first created from the ./drizzle migrations. Journal entries whose .sql file is missing
+//   (for example 0003_hostel_admin_layout) are skipped, because upgradeDatabase() adds what they would have added.
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
-import { readMigrationFiles } from "drizzle-orm/migrator";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { hasAppTables, upgradeDatabase } from "../src/server/db/upgrade";
 
-const url = process.env.DATABASE_URL || "file:local.db";
-const migrationsFolder = path.resolve(process.cwd(), "drizzle");
-const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN || undefined });
-
-/** Records every migration of ./drizzle as applied (the work was just done by upgradeDatabase). */
-async function markMigrationsApplied() {
-  await client.execute(
-    "CREATE TABLE IF NOT EXISTS `__drizzle_migrations` (id INTEGER PRIMARY KEY AUTOINCREMENT, hash text NOT NULL, created_at numeric)",
-  );
-  const done = await client.execute("SELECT created_at FROM `__drizzle_migrations`");
-  const seen = new Set(done.rows.map((r) => Number(r.created_at)));
-  for (const m of readMigrationFiles({ migrationsFolder })) {
-    if (seen.has(m.folderMillis)) continue;
-    await client.execute({
-      sql: "INSERT INTO `__drizzle_migrations` (`hash`, `created_at`) VALUES (?, ?)",
-      args: [m.hash || createHash("sha256").update(m.sql.join("")).digest("hex"), m.folderMillis],
-    });
-  }
-}
-
 async function main() {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is not set (check .env.local).");
   console.log(`Database: ${url}`);
+  const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN || undefined });
 
   if (!(await hasAppTables(client))) {
-    await migrate(drizzle(client), { migrationsFolder });
-    console.log("New database: all migrations applied.");
-    return;
+    const source = path.resolve(process.cwd(), "drizzle");
+    const tmp = mkdtempSync(path.join(tmpdir(), "hms-migrations-"));
+    mkdirSync(path.join(tmp, "meta"), { recursive: true });
+    const journal = JSON.parse(readFileSync(path.join(source, "meta", "_journal.json"), "utf8")) as { entries: { tag: string }[] };
+    journal.entries = journal.entries.filter((e) => existsSync(path.join(source, `${e.tag}.sql`)));
+    for (const e of journal.entries) copyFileSync(path.join(source, `${e.tag}.sql`), path.join(tmp, `${e.tag}.sql`));
+    writeFileSync(path.join(tmp, "meta", "_journal.json"), JSON.stringify(journal));
+    try {
+      await migrate(drizzle(client), { migrationsFolder: tmp });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+    console.log("Created the tables from the migrations.");
   }
 
-  const { changed } = await upgradeDatabase(client);
-  await markMigrationsApplied();
-  console.log(changed.length ? `Updated: ${changed.join(", ")}. Existing data was kept.` : "Already up to date. Nothing changed.");
+  const report = await upgradeDatabase(client);
+  console.log(report.changed.length ? `Updated: ${report.changed.join(", ")}` : "Already up to date. Nothing changed.");
 }
 
-main()
-  .catch((e) => {
-    console.error("Database update failed:", e instanceof Error ? e.message : e);
-    process.exitCode = 1;
-  })
-  .finally(() => client.close());
+main().catch((e) => {
+  console.error("Database update failed:", e instanceof Error ? e.message : e);
+  process.exit(1);
+});

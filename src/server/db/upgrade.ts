@@ -200,6 +200,28 @@ export async function upgradeDatabase(client: Client): Promise<UpgradeReport> {
         "WHERE `assigned_wing` IS NULL AND `assigned_room` LIKE '%-%'",
     );
 
+    // staff_user: one row per POST. The same email can now hold several posts (a warden of two hostels, a caretaker per
+    // wing), so the unique index on google_email goes, and caretakers get the wing they look after.
+    if ((await client.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'staff_user_google_email_unique'")).rows.length > 0) {
+      await client.execute("DROP INDEX `staff_user_google_email_unique`");
+      changed.push("staff_user.google_email unique removed");
+    }
+    if ((await tableSql(client, "staff_user")) !== null && !(await columnsOf(client, "staff_user")).includes("wing")) {
+      await client.execute("ALTER TABLE `staff_user` ADD `wing` text");
+      changed.push("staff_user.wing");
+    }
+
+    // cleaning_booking.feedback / feedback_at: the student's feedback on a cleaning. (Skipped when the table is not there yet.)
+    if ((await tableSql(client, "cleaning_booking")) !== null) {
+      const bookingColumns = await columnsOf(client, "cleaning_booking");
+      for (const column of ["feedback", "feedback_at"]) {
+        if (!bookingColumns.includes(column)) {
+          await client.execute(`ALTER TABLE \`cleaning_booking\` ADD \`${column}\` text`);
+          changed.push(`cleaning_booking.${column}`);
+        }
+      }
+    }
+
     // The caretaker's room ranges (migration 0004). A new table, so there is nothing to copy.
     if ((await tableSql(client, "hostel_room_range")) === null) {
       await client.execute(HOSTEL_ROOM_RANGE_DDL);

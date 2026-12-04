@@ -6,7 +6,7 @@ import { caretakerComplaintRepo, type ComplaintWithStudent } from "@/server/repo
 import { complaintRepo } from "@/server/repositories/complaint.repo";
 import { mobileRepo } from "@/server/repositories/mobile.repo";
 import { studentRepo } from "@/server/repositories/student.repo";
-import { requireHostel, requireRole } from "@/server/services/auth.service";
+import { callerWing, requireHostel, requireRole, wingAllowed } from "@/server/services/auth.service";
 import { complaintExportService } from "@/server/services/complaint-export.service";
 import type { ExportFile } from "@/server/services/export.service";
 import type { ComplaintCategory, ComplaintStatus, SessionUser } from "@/types";
@@ -46,14 +46,14 @@ async function toStaffDTO({ complaint, student }: ComplaintWithStudent): Promise
   };
 }
 
-// Always limited to the caretaker's own hostel, every wing of it.
+// Limited to the caretaker's own hostel: every wing of it, or only their own wing when the hostel has a caretaker per wing.
 export const caretakerComplaintService = {
   /** Complaints of students living in my hostel, newest first; optional category filter. */
   async list(user: SessionUser, category?: ComplaintCategory): Promise<StaffComplaintDTO[]> {
     requireRole(user, ["Caretaker"]);
     await complaintRepo.purgeExpiredCancelled(); // cancelled complaints disappear 6 months after cancellation
     const rows = await caretakerComplaintRepo.listByHostel(requireHostel(user), category);
-    return Promise.all(rows.filter(stillShown).map(toStaffDTO));
+    return Promise.all(rows.filter((r) => stillShown(r) && wingAllowed(user, r.student.wing)).map(toStaffDTO));
   },
 
   async updateStatus(user: SessionUser, complaintId: string, status: ComplaintStatus): Promise<StaffComplaintDTO> {
@@ -62,8 +62,8 @@ export const caretakerComplaintService = {
 
     const complaint = await complaintRepo.findById(complaintId);
     const student = complaint && (await studentRepo.findById(complaint.studentId));
-    // A complaint from another hostel looks the same as one that does not exist.
-    if (!complaint || !student || student.hostelId !== hostelId) throw new NotFoundError("Complaint not found.");
+    // A complaint from another hostel (or, for a caretaker of one wing, another wing) looks the same as one that does not exist.
+    if (!complaint || !student || student.hostelId !== hostelId || !wingAllowed(user, student.wing)) throw new NotFoundError("Complaint not found.");
 
     if (complaint.status === "Cancelled") {
       throw new ConflictError("The student cancelled this complaint.");
@@ -99,7 +99,7 @@ export const caretakerComplaintService = {
     requireRole(user, ["Caretaker"]);
     const hostelId = requireHostel(user);
     await complaintRepo.purgeExpiredCancelled();
-    const visible = (await caretakerComplaintRepo.listByHostel(hostelId, category)).filter(stillShown);
+    const visible = (await caretakerComplaintRepo.listByHostel(hostelId, category)).filter((r) => stillShown(r) && wingAllowed(user, r.student.wing));
     const everyone = await Promise.all(visible.map(toStaffDTO));
     const rows = everyone.filter((r) => (scope === "new" ? r.status === "Open" : r.status !== "Resolved" && r.status !== "Cancelled"));
     const filename = `${scope}-complaints-${hostelId}${category ? `-${category.toLowerCase()}` : ""}-${todayISO()}.${format}`;

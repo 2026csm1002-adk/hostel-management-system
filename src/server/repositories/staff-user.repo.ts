@@ -24,6 +24,15 @@ export const staffUserRepo = {
     return row;
   },
 
+  /** Every post of one person (the same email can hold several), in a steady order. */
+  async listByEmail(email: string): Promise<StaffRow[]> {
+    return db
+      .select()
+      .from(staffUser)
+      .where(eq(staffUser.googleEmail, email.toLowerCase().trim()))
+      .orderBy(staffUser.role, staffUser.hostelId, staffUser.wing);
+  },
+
   async findWardenOfHostel(hostelId: string): Promise<StaffRow | undefined> {
     const [row] = await db
       .select()

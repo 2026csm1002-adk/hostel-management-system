@@ -102,9 +102,13 @@ export const staffUser = sqliteTable(
   {
     staffId: text("staff_id").primaryKey(),
     fullName: text("full_name").notNull(),
-    googleEmail: text("google_email").notNull().unique(),
+    // One row is one POST (a warden of a hostel, the caretaker of a wing ...). The same person (email) can hold several
+    // posts, for example the warden of two hostels, and then switches between them after login.
+    googleEmail: text("google_email").notNull(),
     role: text("role").notNull(), // Caretaker, Supervisor, Warden
     hostelId: text("hostel_id").references(() => hostel.hostelId),
+    // Caretaker only: the wing this caretaker looks after ("SE"). null = every wing of the hostel.
+    wing: text("wing"),
   },
   (table) => [
     check(
@@ -161,6 +165,9 @@ export const cleaningBooking = sqliteTable(
     slotGroup: text("slot_group").notNull().default(""),
     seat: integer("seat").notNull(), // CHECK(1 to 3)
     status: text("status").notNull(), // Confirmed, Done
+    // The student's feedback on this cleaning (written once, from the cleaning day on) and when it was written.
+    feedback: text("feedback"),
+    feedbackAt: text("feedback_at"),
   },
   (table) => [
     check("cleaning_seat_check", sql`${table.seat} BETWEEN 1 AND 3`),

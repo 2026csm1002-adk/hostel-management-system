@@ -19,6 +19,8 @@ import {
   type WingSheet,
 } from "@/server/services/export.service";
 import type { SessionUser } from "@/types";
+import { cleaningBookingRepo } from "@/server/repositories/cleaning-booking.repo";
+import type { CleaningFeedbackDTO } from "@/types";
 import type { BoardDTO } from "@/types/supervisor-board";
 
 /** The days the supervisor sees: today and the next 3 (the furthest day a student can book). */
@@ -101,6 +103,33 @@ export const supervisorService = {
     });
 
     return { hostelId, hostelName: hostel.name, today, dates, groups, stats: { booked, fullSlots, totalSlots } };
+  },
+
+  /** What students wrote about their cleanings in one hostel, newest first (kept about 6 months). */
+  async listFeedback(user: SessionUser, hostelId: string): Promise<CleaningFeedbackDTO[]> {
+    requireRole(user, ["Supervisor"]);
+    const catalog = await loadCatalog();
+    if (!getHostel(catalog, hostelId)) throw new ValidationError("Choose a valid hostel.");
+    await cleaningBookingRepo.purgeExpired();
+
+    const rows = await cleaningBookingRepo.listFeedback(hostelId);
+    const out: CleaningFeedbackDTO[] = [];
+    for (const row of rows) {
+      const student = await studentRepo.findById(row.studentId);
+      out.push({
+        id: row.bookingId,
+        date: row.bookingDate,
+        slotStart: row.slotStart,
+        label: slotLabel(row.slotStart),
+        floorLabel: floorLabel(row.floor),
+        wing: row.wing?.trim().toUpperCase() || student?.wing || "",
+        roomNo: row.roomNo,
+        studentName: student?.fullName ?? "Student",
+        message: row.feedback ?? "",
+        writtenAt: row.feedbackAt ?? "",
+      });
+    }
+    return out;
   },
 
   /**

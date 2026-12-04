@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import {
+  CLEANING_FEEDBACK_MAX_CHARS,
+  CLEANING_FEEDBACK_MIN_CHARS,
   COMPLAINT_CATEGORIES,
   ROOM_DECLINE_REASON_MAX_CHARS,
   ROOM_DECLINE_REASON_MIN_CHARS,
@@ -33,6 +35,7 @@ type Row = {
   resolveId?: string; // a complaint the student can still mark as resolved
   cancel?: { label: string; needsReason: boolean }; // set while the student may still cancel this request
   roomResponseId?: string; // a swap request whose assigned room the student can still accept or reject
+  feedbackId?: string; // a cleaning the student can now write feedback for (once)
 };
 
 const CANCEL_CONFIRM: Record<Row["kind"], string> = {
@@ -56,8 +59,12 @@ function buildRows(c: CleaningBookingDTO[], q: ComplaintDTO[], s: SwapDTO[]): Ro
       status: b.status,
       open: b.status === "Confirmed",
       sortKey: `${b.date}T${b.slotStart}`,
-      notes: b.canCancel ? [`You can cancel this until 11:59 PM on ${formatDateLabel(addDays(b.date, -1))}.`] : [],
+      notes: [
+        ...(b.canCancel ? [`You can cancel this until 11:59 PM on ${formatDateLabel(addDays(b.date, -1))}.`] : []),
+        ...(b.feedback ? [`Your feedback · ${b.feedback}`] : []),
+      ],
       cancel: b.canCancel ? { label: "Cancel booking", needsReason: false } : undefined,
+      feedbackId: b.canGiveFeedback ? b.id : undefined,
     })),
     ...q.map<Row>((x) => ({
       id: x.id,
@@ -126,6 +133,8 @@ export function RequestList({ refreshKey, onChanged }: { refreshKey: number; onC
   const [reasonFor, setReasonFor] = useState<{ id: string; text: string } | null>(null); // swap cancel box (forwarded requests)
   const [rejectRoom, setRejectRoom] = useState<{ id: string; text: string } | null>(null); // reject-room box
   const [respondingId, setRespondingId] = useState<string | null>(null);
+  const [feedbackFor, setFeedbackFor] = useState<{ id: string; text: string } | null>(null); // cleaning feedback box
+  const [sendingFeedbackId, setSendingFeedbackId] = useState<string | null>(null);
   const key = `${refreshKey}-${tick}`;
 
   useEffect(() => {
@@ -209,6 +218,26 @@ export function RequestList({ refreshKey, onChanged }: { refreshKey: number; onC
       return;
     }
     if (window.confirm("Reject this room? Your warden and caretaker will see your reason.")) void respondToRoom(r.id, "Reject", text);
+  }
+
+  async function sendFeedback(r: Row) {
+    const text = feedbackFor?.text.trim() ?? "";
+    if (text.length < CLEANING_FEEDBACK_MIN_CHARS) {
+      setActionError(`Please write at least ${CLEANING_FEEDBACK_MIN_CHARS} characters of feedback.`);
+      return;
+    }
+    setActionError(null);
+    setSendingFeedbackId(r.id);
+    try {
+      await sendJson(`/api/cleaning/bookings/${r.id}/feedback`, { message: text });
+      setFeedbackFor(null);
+    } catch (e) {
+      setActionError(errorMessage(e));
+    } finally {
+      setSendingFeedbackId(null);
+      setTick((n) => n + 1);
+      onChanged?.();
+    }
   }
 
   function startCancel(r: Row) {
@@ -397,6 +426,48 @@ export function RequestList({ refreshKey, onChanged }: { refreshKey: number; onC
                       <button
                         type="button"
                         onClick={() => setRejectRoom(null)}
+                        className="rounded-[3px] border border-line-strong px-3 py-1.5 text-xs font-semibold hover:border-ink"
+                      >
+                        Back
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {r.feedbackId && feedbackFor?.id !== r.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionError(null);
+                      setFeedbackFor({ id: r.id, text: "" });
+                    }}
+                    className="mr-2 mt-2 rounded-[3px] border border-line-strong px-3 py-1.5 text-xs font-semibold hover:border-ink"
+                  >
+                    Give feedback
+                  </button>
+                )}
+                {r.feedbackId && feedbackFor?.id === r.id && (
+                  <div className="mt-2 rounded-[3px] border border-line-strong bg-paper p-3">
+                    <p className="mb-1.5 text-xs text-ink-soft">How was the cleaning? You can send feedback only once for each cleaning.</p>
+                    <textarea
+                      value={feedbackFor.text}
+                      onChange={(e) => setFeedbackFor({ id: r.id, text: e.target.value })}
+                      maxLength={CLEANING_FEEDBACK_MAX_CHARS}
+                      rows={3}
+                      placeholder="Your feedback"
+                      className="w-full rounded-[3px] border border-line-strong bg-white px-2.5 py-1.5 text-sm"
+                    />
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={sendingFeedbackId === r.id}
+                        onClick={() => void sendFeedback(r)}
+                        className="rounded-[3px] border border-ink bg-ink px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                      >
+                        {sendingFeedbackId === r.id ? "Sending…" : "Send feedback"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFeedbackFor(null)}
                         className="rounded-[3px] border border-line-strong px-3 py-1.5 text-xs font-semibold hover:border-ink"
                       >
                         Back

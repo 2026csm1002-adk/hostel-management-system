@@ -9,8 +9,8 @@ import { hostelDetailRepo } from "@/server/repositories/hostel-detail.repo";
 import { swapRequestRepo } from "@/server/repositories/swap-request.repo";
 import { mobileRepo } from "@/server/repositories/mobile.repo";
 import { profileEditRepo } from "@/server/repositories/profile-edit.repo";
-import { MOBILE_TAKEN, studentRepo } from "@/server/repositories/student.repo";
-import { requireHostel, requireRole } from "@/server/services/auth.service";
+import { MOBILE_TAKEN, roomFullMessage, studentRepo } from "@/server/repositories/student.repo";
+import { callerWing, requireHostel, requireRole, wingAllowed } from "@/server/services/auth.service";
 import { loadCatalog } from "@/server/services/hostel-catalog.service";
 import type { Course, SessionUser } from "@/types";
 import type { StudentSheetDTO, StudentSheetRow } from "@/types/students-sheet";
@@ -37,11 +37,12 @@ export const studentsSheetService = {
   async get(user: SessionUser): Promise<StudentSheetDTO> {
     requireRole(user, ["Caretaker"]);
     const hostelId = requireHostel(user);
-    const rows = (await studentRepo.listByHostel(hostelId)).map(toRow);
+    const rows = (await studentRepo.listByHostel(hostelId)).filter((s) => wingAllowed(user, s.wing)).map(toRow);
     const catalog = await loadCatalog();
+    const mine = callerWing(user); // a caretaker of one wing sees only that wing
     return {
       hostelName: getHostel(catalog, hostelId)?.name ?? hostelId,
-      wings: [...wingsOf(catalog, hostelId)],
+      wings: [...wingsOf(catalog, hostelId)].filter((w) => !mine || String(w).toUpperCase() === mine),
       rows,
       batches: [...new Set(rows.map((r) => r.batch))].sort(),
       editWindow: await profileEditRepo.get(hostelId),
@@ -66,7 +67,7 @@ export const studentsSheetService = {
     requireRole(user, ["Caretaker"]);
     const hostelId = requireHostel(user);
     const found = await studentRepo.findById(studentId);
-    if (!found || found.hostelId !== hostelId) throw new NotFoundError("Student not found.");
+    if (!found || found.hostelId !== hostelId || !wingAllowed(user, found.wing)) throw new NotFoundError("Student not found.");
 
     // ---- check everything first, then save ----
     const wing = (input.wing ?? found.wing).trim().toUpperCase();
@@ -79,6 +80,9 @@ export const studentsSheetService = {
         roomError(catalog, hostelId, roomNo, wing) ??
         studentRoomError(await hostelDetailRepo.list(hostelId), catalog, hostelId, wing, roomNo);
       if (problem) throw new ValidationError(problem);
+      if (await studentRepo.roomIsFull(hostelId, wing, roomNo, found.studentId)) {
+        throw new ConflictError(roomFullMessage(wing, roomNo));
+      }
 
       const openSwap = (await swapRequestRepo.listByStudent(found.studentId)).some((s) => OPEN_SWAP_STATUSES.includes(s.status));
       const today = todayISO();
@@ -111,7 +115,7 @@ export const studentsSheetService = {
     const hostelId = requireHostel(user);
     const found = await studentRepo.findById(studentId);
     // A student of another hostel looks the same as one that does not exist.
-    if (!found || found.hostelId !== hostelId) throw new NotFoundError("Student not found.");
+    if (!found || found.hostelId !== hostelId || !wingAllowed(user, found.wing)) throw new NotFoundError("Student not found.");
     const deleted = await studentRepo.removeWithDependents(found.studentId);
     return { removed: found.studentId, ...deleted };
   },
@@ -122,7 +126,7 @@ export const studentsSheetService = {
     const hostelId = requireHostel(user);
     const found = await studentRepo.findById(studentId);
     // A student of another hostel looks the same as one that does not exist.
-    if (!found || found.hostelId !== hostelId) throw new NotFoundError("Student not found.");
+    if (!found || found.hostelId !== hostelId || !wingAllowed(user, found.wing)) throw new NotFoundError("Student not found.");
 
     const owner = await studentRepo.findByMobile(input.mobileNo);
     if (owner && owner.studentId !== found.studentId) throw new ConflictError(MOBILE_TAKEN);

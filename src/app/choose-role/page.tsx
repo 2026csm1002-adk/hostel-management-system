@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth, signOut, unstable_update } from "@/auth";
 import { Logo } from "@/components/layout/Logo";
 import { ROLE_HOME } from "@/lib/constants";
+import { resolveChoices } from "@/server/services/auth.service";
 import type { Role } from "@/types";
 
 // Shown after login to a person whose email has two roles (for example Admin and Warden): which one to enter as.
@@ -18,18 +19,21 @@ const DESCRIPTIONS: Record<Role, string> = {
 async function choose(formData: FormData) {
   "use server";
   const session = await auth();
-  const role = String(formData.get("role") ?? "") as Role;
-  // Only a role this person really has (it is checked again when the login cookie is updated).
-  if (!session?.user?.roles.includes(role)) redirect("/choose-role");
-  await unstable_update({ user: { role } });
+  // "Role|post id": the post matters when the person holds several posts of one role (a warden of two hostels).
+  const [role, userId] = String(formData.get("choice") ?? "").split("|") as [Role, string | undefined];
+  // Only a way this person really has (it is checked again when the login cookie is updated).
+  const mine = session?.user?.email ? await resolveChoices(session.user.email) : [];
+  if (!mine.some((c) => c.role === role && (c.userId ?? "") === (userId ?? ""))) redirect("/choose-role");
+  await unstable_update({ user: { role, userId: userId || null } });
   redirect(ROLE_HOME[role]);
 }
 
 export default async function ChooseRole() {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  const { roles, rolePending, role: current, email } = session.user;
-  if (roles.length < 2) redirect("/");
+  const { rolePending, role: current, userId: currentId, email } = session.user;
+  const choices = await resolveChoices(email!);
+  if (choices.length < 2) redirect("/");
 
   return (
     <main className="relative flex min-h-screen items-center justify-center bg-[#F4F6F5] p-5">
@@ -39,20 +43,20 @@ export default async function ChooseRole() {
       <div className="w-full max-w-[440px] rounded-[3px] border border-line bg-white px-7 py-8">
         <h1 className="text-xl font-semibold">Continue as</h1>
         <p className="mt-2 text-sm text-ink-soft">
-          {email} can use more than one area. Choose how you want to continue; you can switch later from the top bar.
+          {email} can use more than one area or post (for example two hostels). Choose how you want to continue; you can switch later from the top bar.
         </p>
         <form action={choose} className="mt-5 grid gap-3">
-          {roles.map((role) => (
+          {choices.map(({ role, userId, label }) => (
             <button
-              key={role}
+              key={`${role}|${userId ?? ""}`}
               type="submit"
-              name="role"
-              value={role}
+              name="choice"
+              value={`${role}|${userId ?? ""}`}
               className="rounded-[3px] border border-line-strong bg-white px-4 py-3 text-left hover:border-ink"
             >
               <span className="block text-[15px] font-semibold">
-                {role}
-                {!rolePending && role === current && <span className="ml-2 text-xs font-medium text-ink-soft">(current)</span>}
+                {label}
+                {!rolePending && role === current && (userId ?? null) === (currentId ?? null) && <span className="ml-2 text-xs font-medium text-ink-soft">(current)</span>}
               </span>
               <span className="mt-0.5 block text-[13px] text-ink-soft">{DESCRIPTIONS[role]}</span>
             </button>

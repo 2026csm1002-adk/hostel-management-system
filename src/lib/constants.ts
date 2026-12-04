@@ -8,6 +8,10 @@ export const REREGISTER_AFTER_DAYS = 7;
 
 // Cancellation rules
 export const CLEANING_CANCEL_MIN_DAYS_AHEAD = 1; // cancel until 11:59 PM of the day before the booking date
+export const CLEANING_KEEP_DAYS = 180; // every cleaning booking (and its feedback) is kept about 6 months after its date, then deleted. A cancelled booking is deleted at once.
+export const CLEANING_FEEDBACK_MIN_CHARS = 5;
+export const CLEANING_FEEDBACK_MAX_CHARS = 500;
+export const MAX_STUDENTS_PER_ROOM = 2; // at most 2 students can live in one room of a wing
 export const CANCELLED_COMPLAINT_KEEP_DAYS = 180; // a cancelled complaint is kept (shown as "Cancelled" and in the caretaker's "Cancelled" Excel/PDF sheet) about 6 months, then it is deleted
 export const RESOLVED_COMPLAINT_KEEP_DAYS = 180; // a resolved complaint stays in the caretaker's list and in the "Resolved" Excel/PDF sheet about 6 months, then it is hidden
 export const CANCELLED_SWAP_KEEP_DAYS = 60; // a cancelled swap request (and its message) is deleted from the database after 60 days

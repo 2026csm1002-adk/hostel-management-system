@@ -5,7 +5,9 @@ import { resolveRole } from "@/server/services/auth.service";
 import { caretakerSwapService } from "@/server/services/caretaker-swap.service";
 import { hostelDetailService } from "@/server/services/hostel-detail.service";
 import { profileService } from "@/server/services/profile.service";
+import { studentRepo } from "@/server/repositories/student.repo";
 import { swapRequestRepo } from "@/server/repositories/swap-request.repo";
+import { studentsSheetService } from "@/server/services/students-sheet.service";
 import { swapService } from "@/server/services/swap.service";
 import type { SessionUser } from "@/types";
 import { resetDb } from "../helpers";
@@ -91,5 +93,69 @@ describe("Assign room: the student's profile follows when the student accepts", 
     await caretakerSwapService.assignRoom(caretaker, id, { wing: "sw", room: "214" });
     await swapService.respondToRoom(email, id, { decision: "Reject", reason: "It is next to the generator" });
     expect(await profileService.getProfile(email)).toMatchObject({ wing: "SE", roomNo: "207" });
+  });
+});
+
+// At most 2 students can live in one room of a wing.
+let seeded = 0;
+/** Puts one more student (a different person with their own mobile number) straight into a room. */
+async function moveIn(hostelId: string, wing: string, roomNo: string) {
+  const n = ++seeded;
+  const studentId = `2026CSM${5000 + n}`;
+  await studentRepo.upsert({
+    studentId, fullName: `Roommate ${n}`, googleEmail: `${studentId.toLowerCase()}@iitrpr.ac.in`,
+    hostelId, wing, roomNo, course: "MTech", batch: "2026", mobileNo: `9876550${String(n).padStart(3, "0")}`,
+  } as never);
+}
+const mine = (n: number, wing: string, roomNo: string) => ({
+  fullName: `S${n}`, hostelId: "satluj", wing, roomNo, course: "MTech" as const, mobileNo: `98765600${String(n).padStart(2, "0")}`,
+});
+
+describe("Room capacity: at most 2 students in one room of a wing", () => {
+  it("two students can register for the same room, a third cannot", async () => {
+    await profileService.upsertProfile("2026csm1001@iitrpr.ac.in", mine(1, "SW", "214"));
+    await profileService.upsertProfile("2026csm1002@iitrpr.ac.in", mine(2, "SW", "214"));
+    await expect(profileService.upsertProfile("2026csm1003@iitrpr.ac.in", mine(3, "SW", "214"))).rejects.toThrow(/at most 2 students/);
+    expect(await studentRepo.findByEmail("2026csm1003@iitrpr.ac.in")).toBeUndefined(); // nothing was saved
+  });
+
+  it("the limit is per wing: the same room number in the other wing is a different room", async () => {
+    await profileService.upsertProfile("2026csm1001@iitrpr.ac.in", mine(1, "SW", "214"));
+    await profileService.upsertProfile("2026csm1002@iitrpr.ac.in", mine(2, "SW", "214"));
+    await expect(profileService.upsertProfile("2026csm1003@iitrpr.ac.in", mine(3, "SE", "214"))).resolves.toBeTruthy();
+  });
+
+  it("a student who already has a profile can save it again (they are not counted twice)", async () => {
+    await profileService.upsertProfile("2026csm1001@iitrpr.ac.in", mine(1, "SW", "214"));
+    await profileService.upsertProfile("2026csm1002@iitrpr.ac.in", mine(2, "SW", "214"));
+    await expect(profileService.upsertProfile("2026csm1002@iitrpr.ac.in", mine(2, "SW", "214"))).resolves.toBeTruthy();
+  });
+
+  it("the caretaker cannot assign a room that already has 2 students, and nothing is saved", async () => {
+    const { id, caretaker } = await accepted();
+    await moveIn("satluj", "SW", "214");
+    await moveIn("satluj", "SW", "214");
+    await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "SW", room: "214" })).rejects.toThrow(/at most 2 students/);
+    expect(await statusOf(caretaker, id)).toMatchObject({ status: "Accepted", assignedWing: null, assignedRoom: null });
+    await moveIn("satluj", "SW", "215"); // a room with one student is fine
+    await expect(caretakerSwapService.assignRoom(caretaker, id, { wing: "SW", room: "215" })).resolves.toMatchObject({ assignedRoom: "215" });
+  });
+
+  it("the caretaker's student sheet cannot move a third student into a full room", async () => {
+    await moveIn("satluj", "SW", "214");
+    await moveIn("satluj", "SW", "214");
+    await profileService.upsertProfile(email, mine(1, "SE", "207"));
+    const caretaker = await asUser("c1@iitrpr.ac.in");
+    await expect(studentsSheetService.updateDetails(caretaker, "2026CSM1001", { wing: "SW", roomNo: "214" })).rejects.toThrow(/at most 2 students/);
+  });
+
+  it("accepting is refused when the room filled up after it was assigned; the request stays open to reject", async () => {
+    const { id, caretaker } = await accepted();
+    await caretakerSwapService.assignRoom(caretaker, id, { wing: "SW", room: "214" });
+    await moveIn("satluj", "SW", "214");
+    await moveIn("satluj", "SW", "214");
+    await expect(swapService.respondToRoom(email, id, { decision: "Accept" })).rejects.toThrow(/now has 2 students/);
+    expect(await statusOf(caretaker, id)).toMatchObject({ status: "RoomAssigned" });
+    expect((await studentRepo.findByEmail(email))?.roomNo).toBe("207"); // still in the old room
   });
 });

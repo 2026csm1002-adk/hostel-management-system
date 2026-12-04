@@ -10,6 +10,7 @@ declare module "next-auth" {
       rolePending: boolean;    // true while a person with several roles has not chosen yet
       userId: string | null;   // staff_id or student_id; null = student with no profile yet
       hostelId: string | null; // null for the Supervisor and for a student with no profile yet
+      wing: string | null;     // a caretaker of one wing: that wing
     } & DefaultSession["user"];
   }
 }
@@ -20,5 +21,6 @@ declare module "next-auth/jwt" {
     roles?: Role[];
     userId?: string | null;
     hostelId?: string | null;
+    wing?: string | null;
   }
 }

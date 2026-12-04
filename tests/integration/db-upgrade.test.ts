@@ -48,6 +48,7 @@ describe("Database update (npm run db:update)", () => {
       "profile_edit_window",
       "slot_schedule_day",
       "slot_schedule_default",
+      "staff_user.wing",
       "student.mobile_no",
       "student.mobile_no unique",
       "swap_request",
@@ -71,6 +72,19 @@ describe("Database update (npm run db:update)", () => {
     // same columns as a database built from ./drizzle (so schema.ts, the migration and the upgrade cannot drift apart)
     const { client: fresh } = await createTestDatabase();
     for (const t of ["complaint", "swap_request", "student"]) expect(await columns(old, t)).toEqual(await columns(fresh, t));
+  });
+
+  it("adds cleaning_booking.feedback and feedback_at to an existing table and keeps the rows", async () => {
+    const old = await oldDatabase();
+    await old.execute(`CREATE TABLE cleaning_booking (booking_id text PRIMARY KEY NOT NULL, student_id text NOT NULL, hostel_id text NOT NULL,
+      floor integer NOT NULL, room_no text NOT NULL, booking_date text NOT NULL, slot_start text NOT NULL, seat integer NOT NULL, status text NOT NULL)`);
+    await old.execute("INSERT INTO cleaning_booking VALUES ('b1', 's1', 'satluj', 1, '207', '2026-11-01', '09:00', 1, 'Done')");
+
+    const report = await upgradeDatabase(old);
+    expect(report.changed).toEqual(expect.arrayContaining(["cleaning_booking.feedback", "cleaning_booking.feedback_at"]));
+    expect(await columns(old, "cleaning_booking")).toEqual(expect.arrayContaining(["feedback", "feedback_at"]));
+    expect((await old.execute("SELECT booking_id, feedback FROM cleaning_booking")).rows[0]).toMatchObject({ booking_id: "b1", feedback: null });
+    expect((await upgradeDatabase(old)).changed).toEqual([]); // the second run changes nothing
   });
 
   it("stops without deleting anything when two students already share a mobile number", async () => {

@@ -1,5 +1,5 @@
 import { db } from "@/server/db/client";
-import { attachment, cleaningBooking, complaint, hostel, hostelRoomRange, staffUser, student, swapRequest } from "@/server/db/schema";
+import { attachment, cleaningBooking, complaint, hostel, hostelRoomRange, profileEditWindow, slotScheduleDay, slotScheduleDefault, staffUser, student, swapRequest, swapSetting } from "@/server/db/schema";
 import { eq, inArray, sql } from "drizzle-orm";
 
 export type HostelRow = typeof hostel.$inferSelect;
@@ -55,7 +55,12 @@ export const hostelRepo = {
         await tx.update(swapRequest).set({ wardenId: null }).where(inArray(swapRequest.wardenId, staff));
         await tx.delete(staffUser).where(inArray(staffUser.staffId, staff));
       }
+      // Every other table that points at the hostel, otherwise the foreign key stops the delete.
       await tx.delete(hostelRoomRange).where(eq(hostelRoomRange.hostelId, hostelId));
+      await tx.delete(profileEditWindow).where(eq(profileEditWindow.hostelId, hostelId));
+      await tx.delete(swapSetting).where(eq(swapSetting.hostelId, hostelId));
+      await tx.delete(slotScheduleDefault).where(eq(slotScheduleDefault.hostelId, hostelId));
+      await tx.delete(slotScheduleDay).where(eq(slotScheduleDay.hostelId, hostelId));
       await tx.delete(hostel).where(eq(hostel.hostelId, hostelId));
       return { students: ids.length };
     });
